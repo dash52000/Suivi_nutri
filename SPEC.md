@@ -60,7 +60,7 @@ Calibration des quantités (petite × 0,7, grosse × 1,4) après 6 à 8 semaines
 - Pas de recalcul de l'allocation de tirage : les probabilités de départ restent fixes. Soir chargé = resservi ou alcool.
 - L'appli propose, Damien valide ; rien ne s'ajuste seul. Ton factuel, sans jugement. Un pré-cochage n'est jamais une réponse tant qu'il n'est pas tapé.
 - Fourchettes : 95 % partout, 80 % pour le cône (annoncé comme tel).
-- CI : la branche de travail `lots-v1.18-v2` compile et teste à chaque push et dépose l'APK en artefact ; la release publique ne part que depuis `main` ou à la main (`workflow_dispatch`). Un échec des phrases ne coûte jamais le Labo (journal d'usage `repas_erreur`).
+- CI : la branche de travail `lots-v1.18-v2` compile et teste à chaque push et dépose l'APK en artefact ; la release publique ne part que depuis `main` ou à la main (`workflow_dispatch`). Un échec des phrases ne coûte jamais le Labo (journal d'usage `repas_erreur`). La balise d'une release publiée à la main pointe sur le commit construit (`target_commitish`) ; la 1.21.55 a été publiée avant ce correctif : sa balise pointe sur `main`, l'APK vient bien de `lots-v1.18-v2`.
 
 ## 5. En attente
 - **Recalage en R** : bruit réel de la balance, fluctuation du niveau, couplage de la correction par l'eau, cycle de la semaine, non-réponse informative.
