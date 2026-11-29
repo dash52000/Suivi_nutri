@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, lots-v1.18-v2]
   workflow_dispatch:
 
 permissions:
@@ -90,7 +90,8 @@ jobs:
           path: suivi-nutri-${{ env.VERSION_NAME }}.apk
 
       - name: Publier la release
-        if: steps.cle.outputs.presente == 'true'
+        # Un push sur la branche de travail compile et teste sans publier ; main et le lancement manuel publient.
+        if: steps.cle.outputs.presente == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
