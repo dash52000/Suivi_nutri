@@ -2,6 +2,10 @@ package io.github.dash52000.suivinutri.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,12 +19,12 @@ internal fun SectionRepasLabo(s: SyntheseRepas) {
     Section("Ce que tu manges, d'après tes phrases", TextesRepas.AIDE) {
         val absence = TextesRepas.absence(s)
         if (absence != null) {
-            Ligne(absence)
+            LigneRepas(absence)
             return@Section
         }
-        Ligne(listOfNotNull(TextesRepas.moyenne(s), TextesRepas.repartition(s)).joinToString("\n"))
+        LigneRepas(listOfNotNull(TextesRepas.moyenne(s), TextesRepas.repartition(s)).joinToString("\n"))
         TextesRepas.hier(s)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        s.ecartGlobal?.let { Ligne(TextesRepas.ecartGlobal(it)) }
+        s.ecartGlobal?.let { LigneRepas(TextesRepas.ecartGlobal(it)) }
         val contextes = s.contextes.filter { it.niveau != Niveau.AUCUN }
         if (contextes.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -41,5 +45,12 @@ internal fun CarteApportBilan(s: SyntheseRepas) {
         TextesRepas.moyenne(s)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         TextesRepas.repartition(s)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         s.ecartGlobal?.let { Text(TextesRepas.ecartGlobal(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun LigneRepas(texte: String) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Text(texte, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }

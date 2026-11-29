@@ -138,7 +138,7 @@ internal fun Section(titre: String, aide: String?, petit: Boolean = false, conte
 }
 
 @Composable
-internal fun Ligne(texte: String) {
+private fun Ligne(texte: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Text(texte, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
     }
