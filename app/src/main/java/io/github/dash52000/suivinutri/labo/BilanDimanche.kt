@@ -40,6 +40,12 @@ data class PropositionLevier(
     val gainKgMois: Double?,
     /** Niveau de preuve du lien qui fonde le gain (null si le gain est direct : rab, dessert, pas). */
     val preuve: Niveau?,
+    /** Lot 5 C : nombre de réponses sur les 14 jours derrière [adherence] (sert à lisser la probabilité de tenir). */
+    val nReponses: Int = 0,
+    /** Lot 5 C : ce que le levier est dans ce bilan, et, pour le recommandé, la probabilité de le tenir et sa valeur attendue (kcal/semaine). */
+    val role: RoleLevier = RoleLevier.PROPOSE,
+    val pTenu: Double? = null,
+    val valeurKcalSemaine: Double? = null,
 )
 
 /** Le levier de la semaine écoulée face aux leviers proposés et non choisis (différence de différences). */
@@ -102,6 +108,8 @@ data class ResultatBilan(
     /** 7. À valider pour la semaine qui vient. */
     val bilanLevier: BilanLevier?,
     val propositionsLevier: List<PropositionLevier>,
+    /** Lot 5 C : pourquoi aucun levier n'est recommandé (null = un levier est recommandé, ou il n'y a rien à proposer). */
+    val sansLevier: MotifSansLevier? = null,
     val propositionBudget: Int?,
     val budget: Int,
     val soirARisque: MomentDerape,
@@ -208,6 +216,23 @@ object BilanDimanche {
         mecanismes: List<ResultatMecanisme>,
         ciblePas: Double?,
         n: Int = Cap.NB_PROPOSITIONS,
+    ): List<PropositionLevier> = ordonner(candidatsLevier(parDate, entrees, dimanche, reflexes, mecanismes, ciblePas)).take(n)
+
+    /** D'abord les leviers chiffrés, du plus gros gain au plus petit ; puis les moins tenus (ordre de v1.12). */
+    private fun ordonner(candidats: List<PropositionLevier>): List<PropositionLevier> {
+        val chiffres = candidats.filter { (it.gainKcalSemaine ?: 0.0) > 0 }.sortedByDescending { it.gainKcalSemaine }
+        val autres = (candidats - chiffres.toSet()).sortedBy { it.adherence ?: 1.0 }
+        return chiffres + autres
+    }
+
+    /** Tous les leviers que les 14 derniers jours permettent de proposer, sans tri ni troncature. */
+    fun candidatsLevier(
+        parDate: Map<LocalDate, JourLabo>,
+        entrees: Map<LocalDate, EntreeJour>,
+        dimanche: LocalDate,
+        reflexes: List<Pair<String, (EntreeJour) -> Double?>>,
+        mecanismes: List<ResultatMecanisme>,
+        ciblePas: Double?,
     ): List<PropositionLevier> {
         val dates = (1L..Cap.JOURS_PROPOSITIONS).map { dimanche.minusDays(it) }
         fun gainKg(kcalSemaine: Double?) = kcalSemaine?.let { Hall.variation(-it / 7, 30.0) }
@@ -222,18 +247,16 @@ object BilanDimanche {
                 lien != null -> (1 - adh) * soirsSemaine * -lien.ecart!!.estimation * KCAL_RAB
                 else -> null
             }
-            PropositionLevier(libelle, adh, gain, gainKg(gain), lien?.niveau)
+            PropositionLevier(libelle, adh, gain, gainKg(gain), lien?.niveau, nReponses = nb)
         }.toMutableList()
         if (ciblePas != null) {
             val pas = dates.mapNotNull { Cap.pasRetenus(parDate[it], dimanche) }
             if (pas.size >= Cap.MIN_REPONSES_PROPOSITION) {
                 val gain = maxOf(0.0, ciblePas - pas.average()) * KCAL_PAS * 7
-                candidats += PropositionLevier(Cap.LEVIER_PAS, pas.count { it >= ciblePas }.toDouble() / pas.size, gain, gainKg(gain), null)
+                candidats += PropositionLevier(Cap.LEVIER_PAS, pas.count { it >= ciblePas }.toDouble() / pas.size, gain, gainKg(gain), null, nReponses = pas.size)
             }
         }
-        val chiffres = candidats.filter { (it.gainKcalSemaine ?: 0.0) > 0 }.sortedByDescending { it.gainKcalSemaine }
-        val autres = (candidats - chiffres.toSet()).sortedBy { it.adherence ?: 1.0 }
-        return (chiffres + autres).take(n)
+        return candidats
     }
 
     /** Le levier de la semaine qui commence le dimanche [semaine], face aux leviers proposés non choisis. */
@@ -352,7 +375,12 @@ object BilanDimanche {
         }
 
         // 7. Propositions.
-        val proposes = propositionsLevier(parDate, entrees, dimanche, reflexes, maintenant, cap.ciblePas)
+        val candidats = candidatsLevier(parDate, entrees, dimanche, reflexes, maintenant, cap.ciblePas)
+        val proposesAvant = ordonner(candidats).take(Cap.NB_PROPOSITIONS)
+        // Lot 5 C : un levier recommandé (ou la raison de n'en recommander aucun) ; sans levier proposé, rien à prescrire.
+        val prescription = if (proposesAvant.isEmpty()) Prescription(emptyList(), null)
+        else LeviersSemaine.prescrire(candidats, proposesAvant, maintenant, semaine, cap.effortBas, dimanche)
+        val proposes = prescription.leviers
         val planVendredi = dimanche.minusDays(2)
 
         val ecartDepart = cap.niveauActuel?.let { a -> cap.niveauDepart?.let { a - it } }
@@ -378,6 +406,7 @@ object BilanDimanche {
             mecanismes = maintenant,
             bilanLevier = bilanLevier(etat, dimanche.minusDays(7), entrees, parDate, reflexes, cap.ciblePas, dimanche),
             propositionsLevier = proposes,
+            sansLevier = prescription.motif,
             propositionBudget = Cap.propositionBudget(cap.semaines, etat, dimanche),
             budget = etat.budget(dimanche),
             soirARisque = Cap.momentQuiDerape(entrees, dimanche),

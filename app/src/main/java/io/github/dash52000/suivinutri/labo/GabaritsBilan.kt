@@ -133,13 +133,26 @@ object GabaritsBilan {
 
     // ---------- 7. La semaine qui vient ----------
 
-    fun semaineQuiVient(budget: Int, proposition: Int?, decidee: Boolean, nbLeviers: Int): String {
+    fun semaineQuiVient(
+        budget: Int,
+        proposition: Int?,
+        decidee: Boolean,
+        nbLeviers: Int,
+        /** Lot 5 C : le levier recommandé, ou la raison de n'en recommander aucun. */
+        recommande: String? = null,
+        motif: MotifSansLevier? = null,
+    ): String {
         val b = when {
             decidee || proposition == null -> "Budget de ${pl(budget, "bière")} cette semaine, pas de changement à décider."
             proposition < 0 -> "Je te propose une bière de moins cette semaine (${budget} → ${budget - 1}), après 2 semaines au-dessus du couloir."
             else -> "Je te propose une bière de plus cette semaine (${budget} → ${budget + 1}), après 2 semaines dans le couloir."
         }
-        val l = if (nbLeviers > 0) " Tu peux choisir un levier parmi $nbLeviers." else " Pas encore assez de réponses pour proposer un levier."
+        val l = when {
+            nbLeviers == 0 -> " Pas encore assez de réponses pour proposer un levier."
+            recommande != null -> " Le plus utile cette semaine semble : « $recommande » ; tu choisis parmi $nbLeviers."
+            motif == MotifSansLevier.RIEN_A_CHANGER -> " Rien à changer cette semaine ; tu peux quand même choisir un levier parmi $nbLeviers."
+            else -> " Tu peux choisir un levier parmi $nbLeviers."
+        }
         return b + l
     }
 
@@ -156,7 +169,11 @@ object GabaritsBilan {
             muscle(b.renfos, b.proteinesGkg, b.rythmeTropRapide),
             b.cascade?.let(::perte) ?: effortDeclare(b.effortDeclare),
             appris(b.appris.size),
-            semaineQuiVient(b.budget, b.propositionBudget, decidee, b.propositionsLevier.size),
+            semaineQuiVient(
+                b.budget, b.propositionBudget, decidee, b.propositionsLevier.size,
+                recommande = b.propositionsLevier.firstOrNull { it.role == RoleLevier.RECOMMANDE }?.libelle,
+                motif = b.sansLevier,
+            ),
         )
     }
 

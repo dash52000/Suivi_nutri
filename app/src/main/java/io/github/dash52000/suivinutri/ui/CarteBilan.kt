@@ -43,6 +43,7 @@ import io.github.dash52000.suivinutri.labo.GabaritsBilan
 import io.github.dash52000.suivinutri.labo.JourLabo
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.ResultatBilan
+import io.github.dash52000.suivinutri.labo.RoleLevier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -368,7 +369,9 @@ private fun ContenuBilan(
         Text("Levier", style = MaterialTheme.typography.labelLarge)
         val choisi = etat.leviers[b.dimanche]
         if (b.propositionsLevier.isEmpty()) Texte("Pas encore assez de réponses pour proposer un levier.")
+        b.sansLevier?.let { Ligne(TextesLevier.sansLevier(it)) }
         b.propositionsLevier.forEach { p ->
+            TextesLevier.role(p)?.let { Texte(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = choisi == p.libelle,
@@ -388,6 +391,7 @@ private fun ContenuBilan(
                     }
                 }
             )
+            if (p.role == RoleLevier.RECOMMANDE) TextesLevier.detailRecommande(p)?.let { Texte(it) }
         }
 
         Text("Budget bière", style = MaterialTheme.typography.labelLarge)
