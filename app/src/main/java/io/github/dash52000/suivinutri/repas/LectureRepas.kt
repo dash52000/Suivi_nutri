@@ -42,6 +42,7 @@ object LectureRepas {
         table: TableCiqual,
         nComparables: Int = 0,
         ecartDetecte: Boolean = false,
+        facteurs: FacteursQuantite = FacteursQuantite.DEPART,
     ): RepasLu? {
         val lue = lueDe(extraction) ?: return null
         val confiance = Confiance.depuisCode(lue.confiance)
@@ -52,7 +53,7 @@ object LectureRepas {
             var grammes = a.grammes
             // Le tap ne touche que les lignes « standard » (voir Quantite) ; « normale » ne change rien.
             if (portion == PortionSource.STANDARD && quantite != null && quantite != Quantite.NORMALE) {
-                grammes *= quantite.facteur
+                grammes *= facteurs.de(quantite)
                 portion = if (quantite == Quantite.PETITE) PortionSource.PETITE else PortionSource.GROSSE
             }
             // v1.20 : relecture après coup, ± 15 % des grammes lus ; l'extraction brute n'est pas touchée.

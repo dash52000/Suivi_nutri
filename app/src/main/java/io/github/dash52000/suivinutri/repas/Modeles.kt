@@ -166,6 +166,29 @@ enum class Quantite(val code: String, val facteur: Double) {
 }
 
 /**
+ * Les facteurs de portion en vigueur (lot 5 A) : ceux de départ ([Quantite.facteur]) tant que Damien n'en a pas adopté
+ * d'autres au bilan. Ils servent à toutes les lectures de phrases, passées comprises (les kcal ne sont jamais stockées).
+ */
+data class FacteursQuantite(val petite: Double = Quantite.PETITE.facteur, val grosse: Double = Quantite.GROSSE.facteur) {
+    fun de(q: Quantite): Double = when (q) {
+        Quantite.PETITE -> petite
+        Quantite.NORMALE -> 1.0
+        Quantite.GROSSE -> grosse
+    }
+
+    companion object {
+        val DEPART = FacteursQuantite()
+    }
+}
+
+/**
+ * Une réponse de Damien à une proposition du bilan (lot 5 A) : [adopte] vrai = il adopte [valeur] pour [quantite] ;
+ * faux = il garde le facteur en vigueur (alors [valeur] est ce facteur). Gardée dans `repas.json` : l'historique des
+ * adoptions, et la date qui évite de reproposer la même chose tout de suite.
+ */
+data class DecisionFacteur(val quantite: Quantite, val valeur: Double, val jour: LocalDate, val adopte: Boolean)
+
+/**
  * Une phrase saisie. [id] stable (UUID). Le texte part chez le fournisseur LLM, avec le moment, rien d'autre.
  * [quantite] : le tap petite / normale / grosse (null = pas de tap), voir [Quantite].
  */
@@ -288,6 +311,8 @@ data class RepasObserve(
     val sigma: Double?,
     val origine: Origine?,
     val pi: Double?,
+    /** Lot 5 A : le tap petite / grosse a réellement changé les grammes de ce repas (null sinon, ou si les phrases se contredisent). */
+    val quantite: Quantite? = null,
 ) {
     init {
         when (observation) {
@@ -300,8 +325,8 @@ data class RepasObserve(
     }
 
     companion object {
-        fun decrit(jour: LocalDate, moment: Moment, contexte: String, kcal: Double, sigma: Double, origine: Origine, pi: Double?) =
-            RepasObserve(jour, moment, contexte, Observation.DECRIT, kcal, sigma, origine, pi)
+        fun decrit(jour: LocalDate, moment: Moment, contexte: String, kcal: Double, sigma: Double, origine: Origine, pi: Double?, quantite: Quantite? = null) =
+            RepasObserve(jour, moment, contexte, Observation.DECRIT, kcal, sigma, origine, pi, quantite)
 
         fun nonDecrit(jour: LocalDate, moment: Moment, contexte: String, pi: Double? = null) =
             RepasObserve(jour, moment, contexte, Observation.NON_DECRIT, null, null, null, pi)

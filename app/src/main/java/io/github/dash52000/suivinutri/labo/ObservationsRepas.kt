@@ -10,6 +10,7 @@ import io.github.dash52000.suivinutri.repas.Observation
 import io.github.dash52000.suivinutri.repas.Origine
 import io.github.dash52000.suivinutri.repas.PhraseMatin
 import io.github.dash52000.suivinutri.repas.PhraseRepas
+import io.github.dash52000.suivinutri.repas.Quantite
 import io.github.dash52000.suivinutri.repas.RepasObserve
 import io.github.dash52000.suivinutri.repas.Reponse
 import io.github.dash52000.suivinutri.repas.TableCiqual
@@ -75,8 +76,9 @@ object ObservationsRepas {
         val phrasesDe = contenu.phrases.groupBy { it.jour to it.moment }
         val tirageDe = contenu.tirages.associateBy { it.jour to it.moment }
 
+        val facteurs = contenu.facteurs()
         fun lire(p: PhraseRepas, comparables: Int, ecart: Boolean) =
-            extraction[p.id]?.let { LectureRepas.lire(p, it, table, comparables, ecart) }
+            extraction[p.id]?.let { LectureRepas.lire(p, it, table, comparables, ecart, facteurs) }
 
         // Petit-déj habituel : les phrases du matin tirées et lues, jour après jour (l'habitude d'un jour ne voit que le passé).
         val phrasesMatin = contenu.phrases.filter { it.moment == Moment.MATIN && it.origine == Origine.TIREE }.mapNotNull { p ->
@@ -108,7 +110,10 @@ object ObservationsRepas {
                                 lues.any { it.first.origine == Origine.TIREE } -> Origine.TIREE
                                 else -> Origine.SPONTANEE
                             }
-                            RepasObserve.decrit(jour, moment, ctx, kcal, sigma, origine, if (origine == Origine.SPONTANEE) null else pi)
+                            // Lot 5 A : le tap petite / grosse qui a réellement changé les grammes ; deux taps contraires s'annulent.
+                            val quantite = lues.filter { (p, lu) -> lu.ligneStandard && (p.quantite == Quantite.PETITE || p.quantite == Quantite.GROSSE) }
+                                .map { it.first.quantite }.distinct().singleOrNull()
+                            RepasObserve.decrit(jour, moment, ctx, kcal, sigma, origine, if (origine == Origine.SPONTANEE) null else pi, quantite)
                         }
                         t?.reponse == Reponse.RIEN && pi != null -> RepasObserve.rien(jour, moment, ctx, pi)
                         t?.reponse == Reponse.COMME_DHAB && pi != null && moment == Moment.MATIN ->

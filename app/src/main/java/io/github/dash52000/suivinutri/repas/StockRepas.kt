@@ -43,7 +43,15 @@ data class ContenuRepas(
     val phrases: List<PhraseRepas> = emptyList(),
     val tirages: List<TirageMoment> = emptyList(),
     val extractions: List<Extraction> = emptyList(),
-)
+    /** Lot 5 A : réponses de Damien aux propositions de facteur de portion, de la plus ancienne à la plus récente. */
+    val decisions: List<DecisionFacteur> = emptyList(),
+) {
+    /** Les facteurs en vigueur : la dernière adoption de chaque classe, sinon le départ. */
+    fun facteurs(): FacteursQuantite {
+        fun dernier(q: Quantite) = decisions.lastOrNull { it.quantite == q && it.adopte }?.valeur
+        return FacteursQuantite(dernier(Quantite.PETITE) ?: Quantite.PETITE.facteur, dernier(Quantite.GROSSE) ?: Quantite.GROSSE.facteur)
+    }
+}
 
 /**
  * Stockage des phrases, tirages et extractions dans `repas.json` (architecture section 3).
@@ -167,6 +175,13 @@ class StockRepas(private val fichier: File) {
         return true
     }
 
+    /** Lot 5 A : note la réponse de Damien à une proposition de facteur. Remplace celle du même jour et de la même classe. */
+    @Synchronized
+    fun enregistrerDecision(d: DecisionFacteur) {
+        val c = contenu()
+        ecrire(c.copy(decisions = (c.decisions.filter { !(it.quantite == d.quantite && it.jour == d.jour) } + d).sortedBy { it.jour }))
+    }
+
     @Synchronized
     fun enregistrerTirage(t: TirageMoment) {
         val c = contenu()
@@ -217,6 +232,7 @@ class StockRepas(private val fichier: File) {
             phrases = (actuel.phrases.associateBy { it.id } + importe.phrases.associateBy { it.id }).values.toList(),
             tirages = (actuel.tirages.associateBy { it.jour to it.moment } + importe.tirages.associateBy { it.jour to it.moment }).values.toList(),
             extractions = (actuel.extractions.associateBy { cle(it) } + importe.extractions.associateBy { cle(it) }).values.toList(),
+            decisions = (actuel.decisions.associateBy { it.quantite to it.jour } + importe.decisions.associateBy { it.quantite to it.jour }).values.sortedBy { it.jour },
         )
         ecrire(fusion)
         return importe.phrases.size
@@ -272,6 +288,17 @@ class StockRepas(private val fichier: File) {
                     putJsonObject("probas") { table.entries.sortedBy { it.key.code }.forEach { (s, p) -> put(s.code, p) } }
                 }
                 c.reglages.dernierRecalcul?.let { put("dernier_recalcul", it.toString()) }
+            }
+            // Lot 5 A : absent = aucune réponse (fichiers d'avant inchangés, octet pour octet).
+            if (c.decisions.isNotEmpty()) putJsonArray("facteurs") {
+                c.decisions.sortedWith(compareBy({ it.jour }, { it.quantite.ordinal })).forEach { d ->
+                    add(buildJsonObject {
+                        put("quantite", d.quantite.code)
+                        put("valeur", d.valeur)
+                        put("jour", d.jour.toString())
+                        put("adopte", d.adopte)
+                    })
+                }
             }
             putJsonArray("phrases") {
                 c.phrases.sortedWith(compareBy({ it.jour }, { it.moment.ordinal }, { it.horodatage }, { it.id })).forEach { p ->
@@ -368,7 +395,15 @@ class StockRepas(private val fichier: File) {
                     horodatage = Instant.parse(e.texte("horodatage")),
                 )
             }
-            return ContenuRepas(reglages, phrases, tirages, extractions)
+            val decisions = (o["facteurs"]?.jsonArray ?: emptyList()).map { it.jsonObject }.map { d ->
+                DecisionFacteur(
+                    quantite = Quantite.depuisCode(d.texte("quantite")),
+                    valeur = d.getValue("valeur").jsonPrimitive.double,
+                    jour = LocalDate.parse(d.texte("jour")),
+                    adopte = d.getValue("adopte").jsonPrimitive.boolean,
+                )
+            }
+            return ContenuRepas(reglages, phrases, tirages, extractions, decisions)
         }
     }
 }

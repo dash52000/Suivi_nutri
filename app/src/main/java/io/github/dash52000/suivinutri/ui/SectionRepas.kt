@@ -18,14 +18,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.dash52000.suivinutri.labo.DecompositionMarge
 import io.github.dash52000.suivinutri.labo.Niveau
+import io.github.dash52000.suivinutri.repas.ServicesRepas
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 
 /** Ce que les phrases disent de l'apport (v1.18 B), dans le Labo : détail ; le bilan en montre un résumé ([CarteApportBilan]). */
@@ -61,6 +66,31 @@ internal fun CarteApportBilan(s: SyntheseRepas) {
         TextesRepas.moyenne(s)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         TextesRepas.repartition(s)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         s.ecartGlobal?.let { Text(TextesRepas.ecartGlobal(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        PropositionsFacteurs(s)
+    }
+}
+
+/**
+ * Lot 5 A, au bilan du dimanche : un facteur de portion à changer, ou rien. Deux boutons par proposition ; sans tap, rien
+ * ne change. Une réponse, dans un sens ou dans l'autre, fait taire la proposition 28 jours.
+ */
+@Composable
+private fun PropositionsFacteurs(s: SyntheseRepas) {
+    if (s.propositionsFacteurs.isEmpty()) return
+    val context = LocalContext.current
+    val portee = rememberCoroutineScope()
+    s.propositionsFacteurs.forEach { p ->
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(TextesRepas.propositionFacteur(p), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    portee.launch(Dispatchers.IO) { ServicesRepas.decider(context, p.quantite, p.propose, true) }
+                }) { Text("Adopter × ${TextesRepas.facteur(p.propose)}") }
+                TextButton(onClick = {
+                    portee.launch(Dispatchers.IO) { ServicesRepas.decider(context, p.quantite, p.actuel, false) }
+                }) { Text("Garder × ${TextesRepas.facteur(p.actuel)}") }
+            }
+        }
     }
 }
 

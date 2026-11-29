@@ -83,6 +83,17 @@ object ServicesRepas {
         _version.update { it + 1 }
     }
 
+    /**
+     * Réponse de Damien à une proposition de facteur de portion du bilan (lot 5 A) : [adopte] vrai = [valeur] devient le
+     * facteur de [quantite] pour tous les repas, passés compris ; faux = on garde le facteur en vigueur. Le journal
+     * d'usage note la classe et la valeur, jamais une phrase.
+     */
+    fun decider(context: Context, quantite: Quantite, valeur: Double, adopte: Boolean) {
+        services(context).stock.enregistrerDecision(DecisionFacteur(quantite, valeur, java.time.LocalDate.now(), adopte))
+        Usage.log(context, if (adopte) "facteur_adopte" else "facteur_garde", "${quantite.code}=$valeur")
+        _version.update { it + 1 }
+    }
+
     /** Lit la phrase en arrière-plan ; l'écran se recharge à la fin. Sans effet si la phrase est déjà lue ou si l'IA est coupée. */
     fun lireEnArriere(context: Context, phraseId: String) {
         if (!ReglageIa.actif(context)) return

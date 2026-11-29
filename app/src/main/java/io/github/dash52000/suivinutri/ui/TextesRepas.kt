@@ -3,8 +3,10 @@ package io.github.dash52000.suivinutri.ui
 import io.github.dash52000.suivinutri.labo.DecompositionMarge
 import io.github.dash52000.suivinutri.labo.Intervalle
 import io.github.dash52000.suivinutri.labo.LigneContexte
+import io.github.dash52000.suivinutri.labo.PropositionFacteur
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.repas.Moment
+import io.github.dash52000.suivinutri.repas.Quantite
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -71,6 +73,17 @@ internal object TextesRepas {
      */
     fun margeEcart(d: DecompositionMarge): List<String> =
         d.parts.sortedByDescending { it.second }.map { (s, p) -> "${s.libelle} : ${Math.round(p * 100)} %" }
+
+    /** Un facteur de portion, en deux décimales au plus : « 1,4 », « 1,25 ». */
+    fun facteur(x: Double): String = nombre(x, 2).let { if (it.contains(',') || it.contains('.')) it.trimEnd('0').trimEnd(',', '.') else it }
+
+    /** La proposition du bilan (lot 5 A) : ce que disent les repas, avec leur niveau en toutes lettres et leur marge. */
+    fun propositionFacteur(p: PropositionFacteur): String {
+        val classe = if (p.quantite == Quantite.GROSSE) "grosses" else "petites"
+        return "Tes $classe portions semblent valoir × ${facteur(p.propose)} plutôt que × ${facteur(p.actuel)} " +
+            "(${p.niveau.avecSymbole()}, marge × ${facteur(p.bas)} à × ${facteur(p.haut)}, d'après ${p.nRepas} repas). " +
+            "Rien ne change sans ton tap ; adopté, ça vaut aussi pour les repas passés."
+    }
 
     const val AIDE_MARGE =
         "La marge à 95 % de l'écart vient de cinq sources de bruit. Chaque part dit quelle fraction de la variance de " +

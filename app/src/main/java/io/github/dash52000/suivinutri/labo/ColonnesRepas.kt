@@ -33,7 +33,9 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
                 listOf("proteines_phrases_g", "sel_soir_g", "glucides_soir_g") +
                 // v1.20 : relecture après coup. Le nombre de phrases du jour relues par Damien (±15 % d'un aliment) et les kcal
                 // des phrases lues du jour telles que le LLM les a lues, sans correction : la lecture brute reste exportée.
-                listOf("phrases_corrigees_n", "kcal_phrases_brutes")
+                listOf("phrases_corrigees_n", "kcal_phrases_brutes") +
+                // Lot 5 A : les facteurs de portion en vigueur (0,7 et 1,4 au départ), les mêmes sur toutes les lignes : les adoptions sont rétroactives.
+                listOf("facteur_petite", "facteur_grosse")
 
         private val VIDE: List<String> = ENTETE.map { "NA" }
 
@@ -53,6 +55,7 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
             val nutriments = synthese?.nutriments ?: NutrimentsRepas.parJour(contenu, table)
             val extractions = contenu.extractions.groupBy { it.phraseId }.mapValues { (_, l) -> l.maxBy { it.horodatage } }
             val phrasesDuJour = contenu.phrases.groupBy { it.jour }
+            val facteurs = contenu.facteurs()
             val jours = (repas.keys + nutriments.keys + (synthese?.jours?.keys ?: emptySet()) + phrasesDuJour.keys).toSortedSet()
             val resultat = HashMap<LocalDate, List<String>>()
             for (d in jours) {
@@ -83,9 +86,11 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
                 val dujour = phrasesDuJour[d].orEmpty()
                 cellules += if (dujour.isEmpty()) "NA" else dujour.count { it.corrections.isNotEmpty() }.toString()
                 val brutes = dujour.mapNotNull { p ->
-                    extractions[p.id]?.let { LectureRepas.lire(p.copy(corrections = emptyMap()), it, table)?.kcal }
+                    extractions[p.id]?.let { LectureRepas.lire(p.copy(corrections = emptyMap()), it, table, facteurs = facteurs)?.kcal }
                 }
                 cellules += nombre(brutes.takeIf { it.isNotEmpty() }?.sum(), 0)
+                cellules += nombre(facteurs.petite, 2)
+                cellules += nombre(facteurs.grosse, 2)
                 resultat[d] = cellules
             }
             return ColonnesRepas(resultat)

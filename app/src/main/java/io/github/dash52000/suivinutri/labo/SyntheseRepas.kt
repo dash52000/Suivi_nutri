@@ -80,11 +80,12 @@ object NutrimentsRepas {
 
     fun parJour(contenu: ContenuRepas, table: TableCiqual): Map<LocalDate, NutrimentsJour> {
         val extraction = contenu.extractions.groupBy { it.phraseId }.mapValues { (_, l) -> l.maxBy { it.horodatage } }
+        val facteurs = contenu.facteurs()
         val resultat = HashMap<LocalDate, NutrimentsJour>()
         for ((jour, phrases) in contenu.phrases.groupBy { it.jour }) {
             val parMoment = HashMap<Moment, Somme>()
             for (p in phrases) {
-                val lu = extraction[p.id]?.let { LectureRepas.lire(p, it, table) } ?: continue
+                val lu = extraction[p.id]?.let { LectureRepas.lire(p, it, table, facteurs = facteurs) } ?: continue
                 if ((lu.kcal ?: 0.0) <= 0.0) continue
                 parMoment.getOrPut(p.moment) { Somme() } += somme(lu, table)
             }
@@ -142,6 +143,8 @@ data class SyntheseRepas(
     val message: String?,
     /** Lot 5 B : d'où vient la marge de l'écart global (parts de variance, hypothèses du modèle) ; null si non calculable. */
     val margeEcart: DecompositionMarge? = null,
+    /** Lot 5 A : facteurs de portion que les repas à tap petite / grosse suggèrent de changer (jamais appliqués sans le tap de Damien). */
+    val propositionsFacteurs: List<PropositionFacteur> = emptyList(),
 ) {
     companion object {
         const val JOURS_MOYENNE = 28
@@ -205,6 +208,7 @@ data class SyntheseRepas(
                 message = if (n < JOURS_MIN) "Moyenne sur 4 semaines dès $JOURS_MIN jours de phrases (là : ${dates.size})." else null,
                 // Un échec de cette décomposition ne coûte jamais le reste de la synthèse.
                 margeEcart = if (n >= JOURS_MIN) runCatching { res.decomposerEcartGlobal(n) }.getOrNull() else null,
+                propositionsFacteurs = runCatching { FacteursPortion.proposer(res, contenu.facteurs(), contenu.decisions, aujourdHui) }.getOrDefault(emptyList()),
             )
         }
 

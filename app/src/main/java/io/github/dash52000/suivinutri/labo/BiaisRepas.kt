@@ -5,6 +5,7 @@ import io.github.dash52000.suivinutri.repas.Moment
 import io.github.dash52000.suivinutri.repas.NiveauBiais
 import io.github.dash52000.suivinutri.repas.Observation
 import io.github.dash52000.suivinutri.repas.Origine
+import io.github.dash52000.suivinutri.repas.Quantite
 import io.github.dash52000.suivinutri.repas.RepasObserve
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -12,6 +13,7 @@ import java.util.IdentityHashMap
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -57,6 +59,8 @@ data class HypothesesBiais(
     val sigmaBeta: Double = 0.2,
     val sigmaDeltaMoment: Double = 0.1,
     val sigmaDeltaContexte: Double = 0.1,
+    /** Lot 5 A : écart de la portion « petite » ou « grosse » à son facteur en vigueur (log), a priori sceptique centré sur zéro. */
+    val sigmaDeltaQuantite: Double = 0.1,
     /** kcal/j. */
     val sigmaU: Double = 300.0,
     /** Variabilité d'un jour à l'autre du non expliqué (grignotage caché), kcal/j. */
@@ -166,6 +170,8 @@ class RepasModele(
     val varBase: Double,
     /** Cellule d'imputation (repas non décrit), sinon null. */
     val cellule: Resume?,
+    /** Lot 5 A : 0 si le tap « petite » a changé les grammes du repas, 1 pour « grosse », −1 sinon. */
+    val iQuant: Int = -1,
 ) {
     val rien: Boolean get() = valeur == 0.0 && varBase == 0.0
 }
@@ -199,7 +205,8 @@ class EtatModele(
 
 /**
  * Paramètres : [0] β ; [1] δ midi ; [2] δ soir ; [3 … 3+K−1] δ des K contextes midi et soir ; [3+K] u en milliers de
- * kcal/j (échelle interne : garde la hessienne bien conditionnée) ; [4+K] L0, niveau du premier matin (kg).
+ * kcal/j (échelle interne : garde la hessienne bien conditionnée) ; [4+K] L0, niveau du premier matin (kg) ;
+ * [5+K] δ « petite » et [6+K] δ « grosse » (lot 5 A : écart du facteur de portion à celui en vigueur, en log).
  */
 class ModeleBiais(
     val jours: List<JourModele>,
@@ -210,9 +217,11 @@ class ModeleBiais(
     val l0: Double,
 ) {
     val nCtx = etiquettes.size
-    val nParam = 5 + nCtx
+    val nParam = 7 + nCtx
     val iU = 3 + nCtx
     val iL0 = 4 + nCtx
+    /** Indice du δ « petite » ; celui de « grosse » est le suivant. */
+    val iPetite = 5 + nCtx
     val nJours = jours.size
 
     /** Cellules d'imputation utilisées, dans l'ordre d'apparition ; leur moment. */
@@ -240,13 +249,15 @@ class ModeleBiais(
             j <= 2 -> hyp.sigmaDeltaMoment
             j == iU -> hyp.sigmaU / ECHELLE_U
             j == iL0 -> hyp.sigmaL0
+            j >= iPetite -> hyp.sigmaDeltaQuantite
             else -> hyp.sigmaDeltaContexte
         }
     }
     val moyennePrior: DoubleArray = DoubleArray(nParam) { if (it == iL0) l0 else 0.0 }
 
     fun biais(theta: DoubleArray, r: RepasModele): Double =
-        theta[0] + (if (r.iMoment >= 0) theta[1 + r.iMoment] else 0.0) + (if (r.iCtx >= 0) theta[3 + r.iCtx] else 0.0)
+        theta[0] + (if (r.iMoment >= 0) theta[1 + r.iMoment] else 0.0) + (if (r.iCtx >= 0) theta[3 + r.iCtx] else 0.0) +
+            (if (r.iQuant >= 0) theta[iPetite + r.iQuant] else 0.0)
 
     fun etat(theta: DoubleArray): EtatModele {
         val t = nJours
@@ -271,6 +282,7 @@ class ModeleBiais(
                 jacF[s][0] += k
                 if (r.iMoment >= 0) jacF[s][1 + r.iMoment] += k
                 if (r.iCtx >= 0) jacF[s][3 + r.iCtx] += k
+                if (r.iQuant >= 0) jacF[s][iPetite + r.iQuant] += k
                 val v = e * e * r.varBase
                 vI[s] += v
                 vIMoment[s][m] += v
@@ -411,6 +423,12 @@ class DecompositionMarge(val parts: List<Pair<SourceMarge, Double>>, val varianc
     fun part(s: SourceMarge): Double = parts.first { it.first == s }.second
 }
 
+/** Écart minimum entre le facteur vrai et celui en vigueur pour qu'une proposition ait un sens (lot 5 A). */
+object EcartFacteur { const val SEUIL = 0.10 }
+
+/** Facteur de portion estimé (lot 5 A) : [ratio] × facteur en vigueur, avec sa marge à 95 % ; [nRepas] repas à ce tap. */
+class EstimationFacteur(val ratio: Double, val bas: Double, val haut: Double, val probabiliteEcart: Double, val nRepas: Int)
+
 /** Résultat de l'estimation : maximum a posteriori, covariance de Laplace, et ce qu'il faut pour conditionner les apports. */
 class ResultatBiais(
     val modele: ModeleBiais,
@@ -525,6 +543,23 @@ class ResultatBiais(
         return v
     }
 
+    /**
+     * Ce que les repas à portion « petite » ou « grosse » disent du facteur de portion (lot 5 A) : le facteur vrai
+     * vaut `facteur en vigueur × ratio`. [probabiliteEcart] : probabilité (loi normale de Laplace) que le facteur vrai
+     * diffère du facteur en vigueur de plus de [EcartFacteur.SEUIL]. Null pour « normale ».
+     */
+    fun facteurQuantite(q: Quantite): EstimationFacteur? {
+        val k = when (q) { Quantite.PETITE -> 0; Quantite.GROSSE -> 1; Quantite.NORMALE -> return null }
+        val i = modele.iPetite + k
+        val mu = theta[i]
+        val sd = sqrt(covariance[i][i])
+        if (!(sd > 0.0) || !sd.isFinite()) return null
+        fun phi(z: Double) = 0.5 * Stats.erfc(-z / sqrt(2.0))
+        val p = phi((ln(1.0 - EcartFacteur.SEUIL) - mu) / sd) + 1.0 - phi((ln(1.0 + EcartFacteur.SEUIL) - mu) / sd)
+        val n = modele.jours.sumOf { j -> j.repas.count { !it.rien && it.iQuant == k } }
+        return EstimationFacteur(exp(mu), exp(mu - 1.96 * sd), exp(mu + 1.96 * sd), p, n)
+    }
+
     /** Biais appris : global, midi, soir, puis chaque contexte (kcal vrais = ĉ × exp(β)). */
     fun biais(): List<BiaisContexte> {
         val m = modele
@@ -626,14 +661,18 @@ object BiaisRepas {
     fun lire(r: RepasObserve, cellules: Cellules, etiquettes: List<String>, hyp: HypothesesBiais): RepasModele {
         val iMoment = when (r.moment) { Moment.MIDI -> 0; Moment.SOIR -> 1; else -> -1 }
         val iCtx = if (iMoment >= 0) etiquettes.indexOf(etiquette(r)) else -1
+        // Seul un repas décrit porte le facteur de portion (les autres n'ont pas de grammes tapés).
+        val iQuant = if (r.observation == Observation.DECRIT) when (r.quantite) { Quantite.PETITE -> 0; Quantite.GROSSE -> 1; else -> -1 } else -1
         return when (r.observation) {
             Observation.DECRIT, Observation.COMME_DHAB -> {
                 val c = r.kcal!!
                 val s = r.sigma!!
                 val cell = cellules.observee(r.moment, r.contexte, Cellules.charge(r))
-                if (cell == null) {
-                    // Contexte jamais observé : la phrase telle quelle, avec sa marge.
-                    RepasModele(r, iMoment, iCtx, c, c * c * (exp(s * s) - 1.0), null)
+                if (cell == null || iQuant >= 0) {
+                    // Contexte jamais observé : la phrase telle quelle, avec sa marge. Un repas à tap petite / grosse aussi :
+                    // son écart à la moyenne de sa cellule vient en grande partie du tap, donc d'un facteur à estimer (δ de
+                    // portion), pas de bruit à rétrécir ; le rétrécir effacerait justement le signal du facteur.
+                    RepasModele(r, iMoment, iCtx, c, c * c * (exp(s * s) - 1.0), null, iQuant)
                 } else {
                     // Rétrécissement vers la moyenne de la cellule (moyenne a posteriori du repas vrai sachant sa
                     // phrase) : l'écart d'une phrase à la moyenne de son contexte est en partie du bruit d'estimation.
@@ -641,7 +680,7 @@ object BiaisRepas {
                     val varVrai = cell.ecartType * cell.ecartType
                     val varBruit = cell.moyenne * cell.moyenne * (exp(s * s) - 1.0)
                     val poids = varVrai / (varVrai + varBruit)
-                    RepasModele(r, iMoment, iCtx, cell.moyenne + poids * (c - cell.moyenne), poids * varBruit, null)
+                    RepasModele(r, iMoment, iCtx, cell.moyenne + poids * (c - cell.moyenne), poids * varBruit, null, iQuant)
                 }
             }
             Observation.RIEN -> RepasModele(r, iMoment, iCtx, 0.0, 0.0, null)
