@@ -1,5 +1,6 @@
 package io.github.dash52000.suivinutri.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,9 @@ import io.github.dash52000.suivinutri.data.StyleBoisson
 import io.github.dash52000.suivinutri.health.HealthData
 import io.github.dash52000.suivinutri.notif.Rattrapage
 import io.github.dash52000.suivinutri.repas.ServicesRepas
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -120,8 +125,28 @@ fun EcranSoir(
         }
     }
 
+    // v1.18 B : pré-cochage d'après les phrases lues (suggéré, jamais enregistré tant qu'il n'est pas tapé).
+    val versionRepas by ServicesRepas.version.collectAsState()
+    var suggestions by remember(date) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(date, entree.reponses, versionRepas, phrasesActives) {
+        // Hors du fil principal : lit repas.json et la table CIQUAL.
+        suggestions = if (!phrasesActives) emptyMap() else withContext(Dispatchers.IO) {
+            try {
+                ServicesRepas.saisie(context).precochage(date, entree.reponses)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+    }
+
     // Retaper la réponse choisie l'efface : retour à « pas de réponse ».
     fun repondre(id: String, code: String) {
+        val suggere = suggestions[id]
+        if (suggere != null && entree.reponses[id] == null) {
+            Usage.log(context, "precochage", "jour=$date;question=$id;issue=${if (code == suggere) "valide" else "corrige"}")
+        }
         val reponses = entree.reponses.toMutableMap()
         if (reponses[id] == code) reponses.remove(id) else reponses[id] = code
         Usage.log(context, "reponse", "jour=$date;question=$id;valeur=${reponses[id] ?: "efface"}")
@@ -194,11 +219,12 @@ fun EcranSoir(
                 color = MaterialTheme.colorScheme.primary,
             )
             duMoment.forEach { q ->
-                BlocQuestion(q, entree.reponses[q.id]) { repondre(q.id, it) }
+                BlocQuestion(q, entree.reponses[q.id], suggestions[q.id]) { repondre(q.id, it) }
             }
             if (moment == Moment.JOURNEE) {
                 BlocAlcool(
                     entree = entree,
+                    suggestion = suggestions[Questionnaire.ID_ALCOOL],
                     onRepondre = { repondre(Questionnaire.ID_ALCOOL, it) },
                     onBoissons = {
                 Usage.log(context, "boissons", "jour=$date;nb=${it.size}")
@@ -233,25 +259,43 @@ fun EcranSoir(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BlocQuestion(q: Question, reponse: String?, onChoix: (String) -> Unit) {
+private fun BlocQuestion(q: Question, reponse: String?, suggestion: String? = null, onChoix: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(q.libelle, style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             q.options.forEach { o ->
-                FilterChip(
-                    selected = reponse == o.code,
-                    onClick = { onChoix(o.code) },
-                    label = { Text(o.libelle) },
-                )
+                ChipReponse(o.libelle, reponse == o.code, suggestion != null && reponse == null && suggestion == o.code) { onChoix(o.code) }
             }
         }
+        if (suggestion != null && reponse == null) LegendeSuggestion()
     }
+}
+
+/** Une réponse à taper ; [suggeree] : la phrase la dit déjà, contour plein et coche (un tap la valide, un autre la corrige). */
+@Composable
+private fun ChipReponse(libelle: String, selectionnee: Boolean, suggeree: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selectionnee,
+        onClick = onClick,
+        label = { Text(if (suggeree) "✓ $libelle" else libelle) },
+        border = if (suggeree) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    )
+}
+
+@Composable
+private fun LegendeSuggestion() {
+    Text(
+        "✓ d'après ta phrase : tape pour valider, ou choisis autre chose. Sans tap, rien n'est enregistré.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BlocAlcool(
     entree: EntreeJour,
+    suggestion: String? = null,
     onRepondre: (String) -> Unit,
     onBoissons: (List<Boisson>) -> Unit,
 ) {
@@ -261,20 +305,13 @@ private fun BlocAlcool(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Alcool aujourd'hui", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = reponse == "aucun",
-                onClick = { onRepondre("aucun") },
-                label = { Text("Aucun") },
-            )
-            FilterChip(
-                selected = reponse == "oui",
-                onClick = {
-                    formulaireOuvert = reponse != "oui"
-                    onRepondre("oui")
-                },
-                label = { Text("J'en ai bu") },
-            )
+            ChipReponse("Aucun", reponse == "aucun", suggestion == "aucun" && reponse == null) { onRepondre("aucun") }
+            ChipReponse("J'en ai bu", reponse == "oui", suggestion == "oui" && reponse == null) {
+                formulaireOuvert = reponse != "oui"
+                onRepondre("oui")
+            }
         }
+        if (suggestion != null && reponse == null) LegendeSuggestion()
 
         if (reponse == "oui") {
             entree.boissons.forEachIndexed { i, b ->

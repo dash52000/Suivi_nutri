@@ -123,6 +123,18 @@ class SaisieRepas(
     }
 
     /**
+     * Pré-cochage des taps d'après les phrases lues du jour (voir [Precochage]) : id de question → code suggéré, pour les
+     * seules questions sans réponse. Lit des fichiers : hors du fil principal si possible (fichiers petits, sinon sans risque).
+     */
+    fun precochage(jour: LocalDate, reponses: Map<String, String>): Map<String, String> {
+        val tbl = table()
+        val tags = stock.phrasesDuJour(jour).mapNotNull { p ->
+            stock.extractionRetenue(p.id)?.let { LectureRepas.lire(p, it, tbl) }?.let { p.moment to it.tags }
+        }
+        return Precochage.suggerer(tags, reponses)
+    }
+
+    /**
      * Les phrases écrites depuis [depuis], la plus récente d'abord (puis matin, midi, soir, grignotage), avec leur lecture.
      * Sert à l'écran « Phrases lues » : montrer ce qui est pris en compte et les kcal calculées (décision du 26/11, à la
      * demande de Damien : kcal dans Données, jamais dans Ce soir). Lit des fichiers et la table : hors du fil principal.

@@ -35,6 +35,12 @@ data class JourLabo(
     val eauKg: Double? = null,
     val osKg: Double? = null,
     val sourcePoids: String? = null,
+    /**
+     * Phrases du dîner (v1.18 B, tranche 2) : sel et glucides au-dessus de ce que le dîner contient d'habitude (médiane de
+     * ses propres dîners), en g, 0 pour un dîner dans la norme ; null sans phrase du soir lue ou avant 14 dîners lus.
+     */
+    val selSoirExcesG: Double? = null,
+    val glucidesSoirExcesG: Double? = null,
 ) {
     /** Masse grasse du jour : poids × taux de graisse. */
     val masseGrasse: Double? get() = if (poids != null && graissePct != null) poids * graissePct / 100 else null
@@ -743,6 +749,9 @@ object Labo {
         Exposition("Alcool, par unité", TAU_LENDEMAIN_ALCOOL) { j -> unites(j.entree) },
         Exposition("Dîner chez les beaux-parents", TAU_LENDEMAIN) { j -> binaire(beauxParents(j.entree)) },
         Exposition("Longue sortie (1 h 15 et plus)", TAU_LENDEMAIN) { j -> binaire(j.longueSortie) },
+        // Tranche 2 : continues, en excès sur le dîner habituel (la moitié des soirs vaut donc 0, ce qui sert de groupe témoin).
+        Exposition("Sel du dîner, par 5 g au-dessus de l'habitude", TAU_LENDEMAIN) { j -> j.selSoirExcesG?.let { it / 5.0 } },
+        Exposition("Glucides du dîner, par 50 g au-dessus de l'habitude", TAU_LENDEMAIN) { j -> j.glucidesSoirExcesG?.let { it / 50.0 } },
     )
 
     /**

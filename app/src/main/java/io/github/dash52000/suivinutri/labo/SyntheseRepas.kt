@@ -58,6 +58,26 @@ object NutrimentsRepas {
         return s
     }
 
+    /** Dîners lus nécessaires pour fixer l'« habitude » (médiane) du sel et des glucides du soir. */
+    const val MIN_DINERS = 14
+
+    /**
+     * Ajoute aux [jours] le sel et les glucides du dîner en excès sur la médiane des dîners lus (0 si dans la norme), pour
+     * les expositions du lendemain du Labo. Les dîners où un aliment n'est pas reconnu comptent pour inconnus : le sel
+     * serait sous-estimé. Inchangé sous [MIN_DINERS] dîners.
+     */
+    fun enrichir(jours: List<JourLabo>, nutriments: Map<LocalDate, NutrimentsJour>): List<JourLabo> {
+        val sains = nutriments.filterValues { !it.partiel && it.selSoirG != null && it.glucidesSoirG != null }
+        if (sains.size < MIN_DINERS) return jours
+        fun mediane(l: List<Double>): Double = l.sorted().let { if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
+        val mSel = mediane(sains.values.map { it.selSoirG!! })
+        val mGluc = mediane(sains.values.map { it.glucidesSoirG!! })
+        return jours.map { j ->
+            val n = sains[j.date] ?: return@map j
+            j.copy(selSoirExcesG = maxOf(0.0, n.selSoirG!! - mSel), glucidesSoirExcesG = maxOf(0.0, n.glucidesSoirG!! - mGluc))
+        }
+    }
+
     fun parJour(contenu: ContenuRepas, table: TableCiqual): Map<LocalDate, NutrimentsJour> {
         val extraction = contenu.extractions.groupBy { it.phraseId }.mapValues { (_, l) -> l.maxBy { it.horodatage } }
         val resultat = HashMap<LocalDate, NutrimentsJour>()

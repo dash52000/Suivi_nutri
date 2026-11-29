@@ -30,6 +30,7 @@ import io.github.dash52000.suivinutri.data.EtatObjectif
 import io.github.dash52000.suivinutri.labo.BilanDimanche
 import io.github.dash52000.suivinutri.labo.Cap
 import io.github.dash52000.suivinutri.labo.JourLabo
+import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.ResultatBilan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,6 +54,8 @@ internal fun SectionBilan(
     onErreur: (String) -> Unit,
     onDecisionBudget: (dimanche: LocalDate, ecart: Int, acceptee: Boolean) -> Unit,
     onChoisirLevier: (dimanche: LocalDate, libelle: String, proposes: List<String>) -> Unit,
+    /** Ce que disent les phrases (v1.18 B) : une carte sous le bilan de la semaine en cours ; null sans phrase. */
+    repas: SyntheseRepas? = null,
 ) {
     val courant = Cap.debutSemaine(aujourdHui)
     val premier = semaineDepart.plusWeeks(1)
@@ -98,6 +101,10 @@ internal fun SectionBilan(
                 return@Column
             }
             ContenuBilan(b, etat, modifiable = b.dimanche == courant, onDecisionBudget, onChoisirLevier)
+            if (repas != null && b.dimanche == courant) {
+                HorizontalDivider()
+                CarteApportBilan(repas)
+            }
         }
     }
 }

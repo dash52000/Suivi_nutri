@@ -50,6 +50,7 @@ import io.github.dash52000.suivinutri.labo.Cap
 import io.github.dash52000.suivinutri.labo.Hall
 import io.github.dash52000.suivinutri.labo.JourLabo
 import io.github.dash52000.suivinutri.labo.Kalman
+import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.Labo
 import io.github.dash52000.suivinutri.labo.PointPoids
 import io.github.dash52000.suivinutri.labo.ResultatCap
@@ -74,6 +75,8 @@ private class DonneesCap(
     val erreur: String?,
     /** Lecture des pas impossible (v1.11) : affichée plutôt que de laisser disparaître le levier en silence. */
     val erreurPas: String? = null,
+    /** Ce que disent les phrases (v1.18 B) ; null sans phrase. */
+    val repas: SyntheseRepas? = null,
 )
 
 @Composable
@@ -87,7 +90,7 @@ fun EcranCap(
     val context = LocalContext.current
     var donnees by remember {
         mutableStateOf(
-            CalculLabo.enCache(journal, config)?.let { DonneesCap(it.jours, it.lissage, it.resultat.poids, null, it.erreurPas) }
+            CalculLabo.enCache(journal, config)?.let { DonneesCap(it.jours, it.lissage, it.resultat.poids, null, it.erreurPas, it.repas) }
         )
     }
     var forcer by remember { mutableIntStateOf(0) }
@@ -100,7 +103,7 @@ fun EcranCap(
         if (forcer > 0 || donnees == null) donnees = null
         donnees = try {
             val c = CalculLabo.obtenir(context, health, journal, config, forcer = forcer > 0, origine = "cap")
-            DonneesCap(c.jours, c.lissage, c.resultat.poids, null, c.erreurPas)
+            DonneesCap(c.jours, c.lissage, c.resultat.poids, null, c.erreurPas, c.repas)
         } catch (e: SecurityException) {
             DonneesCap(joursSansSante(entrees), null, emptyList(), "Sans accès à Health Connect, pas de tendance du poids : autorise-le depuis l'onglet Données.")
         } catch (e: Exception) {
@@ -174,6 +177,7 @@ fun EcranCap(
         }
 
         SectionBilan(
+            repas = d.repas,
             jours = d.jours,
             etat = etat,
             reflexes = reflexes,

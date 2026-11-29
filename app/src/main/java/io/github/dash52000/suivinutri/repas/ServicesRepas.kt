@@ -42,7 +42,7 @@ object ServicesRepas {
     /** Ids des phrases en cours de lecture (pour « Lecture en cours… » à la place de « Relancer »). */
     val enCours: StateFlow<Set<String>> = _enCours.asStateFlow()
 
-    private class Services(val saisie: SaisieRepas, val extracteur: Extracteur)
+    private class Services(val stock: StockRepas, val saisie: SaisieRepas, val extracteur: Extracteur)
 
     @Volatile
     private var services: Services? = null
@@ -51,6 +51,27 @@ object ServicesRepas {
     fun disponible(context: Context): Boolean = !CoffreCles(context.applicationContext).aucune()
 
     fun saisie(context: Context): SaisieRepas = services(context).saisie
+
+    /** Tout `repas.json` (phrases, tirages, extractions) : lu par le Labo, le bilan et l'export. */
+    fun contenu(context: Context): ContenuRepas = services(context).stock.contenu()
+
+    fun table(context: Context): TableCiqual = CiqualAssets.table(context.applicationContext)
+
+    /** Dernière écriture de `repas.json` : change quand une phrase, un tirage ou une lecture est enregistré. */
+    fun derniereModification(context: Context): Long = services(context).stock.derniereModification()
+
+    /** Même chose sans contexte, une fois les services construits (0 avant) : le cache du Labo n'a pas de contexte à lui. */
+    fun derniereModificationConnue(): Long = services?.stock?.derniereModification() ?: 0L
+
+    /** Le fichier pour la sauvegarde JSON (même format que `repas.json`, déterministe). */
+    fun exporterJson(context: Context): String = services(context).stock.exportJson()
+
+    /** Fusionne un `repas.json` sauvegardé : renvoie le nombre de phrases ajoutées. Lève si le fichier est plus récent que l'appli. */
+    fun importerJson(context: Context, texte: String): Int {
+        val n = services(context).stock.importJson(texte)
+        _version.update { it + 1 }
+        return n
+    }
 
     /** Lit la phrase en arrière-plan ; l'écran se recharge à la fin. Sans effet si la phrase est déjà lue. */
     fun lireEnArriere(context: Context, phraseId: String) {
@@ -89,6 +110,7 @@ object ServicesRepas {
         val table = { CiqualAssets.table(ctx) }
         val coffre = CoffreCles(ctx)
         return Services(
+            stock = stock,
             saisie = SaisieRepas(stock, table, journal = journal),
             extracteur = Extracteur(
                 stock = stock,

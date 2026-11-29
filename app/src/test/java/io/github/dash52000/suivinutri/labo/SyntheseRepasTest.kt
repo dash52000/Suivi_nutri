@@ -184,6 +184,59 @@ class SyntheseRepasTest {
     }
 
     @Test
+    fun surDeuxMoisLaVariationDesPortionsEtLesTextesSontCalculables() {
+        val m = Monde()
+        val alea = Random(7L)
+        val jours = ArrayList<JourLabo>()
+        for (k in -14 until 70) {
+            val d = debut.plusDays(k.toLong())
+            if (k >= 0) {
+                m.phrase(d, Moment.MATIN, pi = 0.8); m.phrase(d, Moment.MIDI, pi = 0.8); m.phrase(d, Moment.SOIR, pi = 0.8)
+            }
+            jours += JourLabo(
+                date = d, poids = 80.0 + 0.3 * alea.nextGaussian(),
+                kcal = 2000.0 + 100.0 * alea.nextGaussian(), sommeilMin = 420, eauKg = 45.0, heurePesee = 7,
+            )
+        }
+        val s = SyntheseRepas.calculer(m.contenu(), emptyMap(), table, jours, debut.plusDays(70))!!
+        val v = s.variationPortions
+        assertNotNull(v)
+        assertTrue(v!!.estimation.isFinite() && v.bas <= v.estimation && v.estimation <= v.haut)
+        // Les phrases sont identiques tout du long : pas de variation des portions décrites autre que le bruit du modèle.
+        assertTrue("variation ${v.estimation}", kotlin.math.abs(v.estimation) < 400.0)
+        // Les contextes sans tap n'existent pas : aucune ligne de contexte.
+        assertTrue(s.contextes.isEmpty())
+        // Les textes sortent sans rien d'inattendu.
+        val e = s.ecartGlobal!!
+        val t = io.github.dash52000.suivinutri.ui.TextesRepas.ecartGlobal(e)
+        assertTrue(t.isNotBlank())
+        assertFalse(t.contains("NaN"))
+        assertNotNull(io.github.dash52000.suivinutri.ui.TextesRepas.repartition(s))
+        assertNotNull(io.github.dash52000.suivinutri.ui.TextesRepas.moyenne(s))
+        assertNotNull(io.github.dash52000.suivinutri.ui.TextesRepas.hier(s))
+        assertTrue(io.github.dash52000.suivinutri.ui.TextesRepas.portions(v).isNotBlank())
+    }
+
+    @Test
+    fun lesNutrimentsDuDinerFontDesExpositionsEnExcesSurLHabitude() {
+        val m = Monde()
+        val jours = ArrayList<JourLabo>()
+        for (k in 0 until 20) {
+            val d = debut.plusDays(k.toLong())
+            m.phrase(d, Moment.MATIN); m.phrase(d, Moment.MIDI); m.phrase(d, Moment.SOIR)
+            jours += JourLabo(date = d)
+        }
+        // Sous 14 dîners lus : rien. Au-delà : 0 pour les dîners dans la norme, positif pour ceux au-dessus de la médiane.
+        val n = NutrimentsRepas.parJour(m.contenu(), table)
+        val moins = NutrimentsRepas.enrichir(jours, n.filterKeys { it < debut.plusDays(10) })
+        assertTrue(moins.all { it.selSoirExcesG == null })
+        val plus = NutrimentsRepas.enrichir(jours, n)
+        assertTrue(plus.all { it.selSoirExcesG != null && it.selSoirExcesG!! >= 0.0 && it.glucidesSoirExcesG!! >= 0.0 })
+        // Phrases identiques tous les soirs : tous les soirs sont à la médiane, donc tous à 0.
+        assertTrue(plus.all { it.glucidesSoirExcesG == 0.0 })
+    }
+
+    @Test
     fun laProbabiliteNormaleEstJuste() {
         assertEquals(0.5, SyntheseRepas.phi(0.0), 1e-6)
         assertEquals(0.975, SyntheseRepas.phi(1.959964), 1e-4)

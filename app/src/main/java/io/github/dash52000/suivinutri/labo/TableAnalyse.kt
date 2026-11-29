@@ -52,8 +52,10 @@ object TableAnalyse {
         aujourdHui: LocalDate,
         idsQuestions: List<String>,
         objectif: EtatObjectif? = null,
+        repas: ColonnesRepas? = null,
     ): String {
-        val entete = (COLONNES_FIXES + idsQuestions + listOf("nb_boissons", "unites_alcool") + COLONNES_OBJECTIF)
+        val entete = (COLONNES_FIXES + idsQuestions + listOf("nb_boissons", "unites_alcool") + COLONNES_OBJECTIF +
+            (if (repas != null) ColonnesRepas.ENTETE else emptyList()))
             .joinToString(",")
         val parDate = jours.associateBy { it.date }
         val eau = Labo.lissageEau(jours, aujourdHui)
@@ -135,6 +137,7 @@ object TableAnalyse {
                 cellules += j?.pasHorsSport?.toString() ?: "NA"
                 cellules += nombre(Labo.proteinesG(e, objectif?.portions ?: io.github.dash52000.suivinutri.data.Portions()), 0)
                 cellules += nombre(selle[d]?.kg, 3)
+                if (repas != null) cellules += repas.cellules(d)
                 cellules.joinToString(",")
             }
             .toList()

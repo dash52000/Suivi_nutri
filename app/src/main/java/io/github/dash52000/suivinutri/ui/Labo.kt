@@ -119,7 +119,7 @@ fun EcranLabo(health: HealthData, journal: Journal, config: Configuration, modif
 
 /** Titre de partie, avec son explication repliée derrière « ? » (v1.14). */
 @Composable
-private fun Section(titre: String, aide: String?, petit: Boolean = false, contenu: @Composable () -> Unit) {
+internal fun Section(titre: String, aide: String?, petit: Boolean = false, contenu: @Composable () -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +138,7 @@ private fun Section(titre: String, aide: String?, petit: Boolean = false, conten
 }
 
 @Composable
-private fun Ligne(texte: String) {
+internal fun Ligne(texte: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Text(texte, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
     }
@@ -268,6 +268,9 @@ private fun ContenuLabo(etat: EtatLabo.Pret) {
         TableauSoirs(r.soirsParJour)
     }
 
+    // ---------- Les phrases (v1.18 B) ----------
+    etat.calcul.repas?.let { SectionRepasLabo(it) }
+
     // ---------- 3. La graisse ----------
     Section(
         "Où en est ta graisse ?",
@@ -289,6 +292,7 @@ private fun ContenuLabo(etat: EtatLabo.Pret) {
             val m = r.cascadeMois
             if (m != null && c.jours >= 2 * CalculCascade.JOURS_MIN) CarteCascade(m, "4 dernières semaines", graphe = false)
         }
+        etat.calcul.repas?.variationPortions?.let { Text(TextesRepas.portions(it), style = MaterialTheme.typography.bodySmall) }
     }
     Section(
         "Ton poids",

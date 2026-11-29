@@ -52,13 +52,16 @@ import io.github.dash52000.suivinutri.data.Questionnaire
 import io.github.dash52000.suivinutri.data.TypePerso
 import io.github.dash52000.suivinutri.data.Usage
 import io.github.dash52000.suivinutri.health.HealthData
+import io.github.dash52000.suivinutri.labo.ColonnesRepas
 import io.github.dash52000.suivinutri.labo.JourLabo
+import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.TableAnalyse
 import io.github.dash52000.suivinutri.labo.collecterJours
 import io.github.dash52000.suivinutri.labo.joursSansSante
 import io.github.dash52000.suivinutri.notif.Rappel
 import io.github.dash52000.suivinutri.notif.Rattrapage
 import io.github.dash52000.suivinutri.notif.Signal
+import io.github.dash52000.suivinutri.repas.ServicesRepas
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,18 +97,40 @@ fun EcranReglages(
     var rattrapage by remember { mutableStateOf(Rattrapage.reglageActif(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     var masquerPesee by remember { mutableStateOf(Affichage.masquerPesee(context)) }
+    val aDesPhrases = remember {
+        try { ServicesRepas.contenu(context).let { it.phrases.isNotEmpty() || it.tirages.isNotEmpty() } } catch (e: Exception) { false }
+    }
 
     val demanderNotifs = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notifsOk = it
     }
     val exporterJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            // La sauvegarde contient le journal et la configuration des questions.
+            // La sauvegarde contient le journal, la configuration des questions et, s'il y en a, les phrases (repas.json).
             val racine = JSONObject(journal.exportJson())
                 .put("configuration", config.versJson())
                 .put("objectif", objectif.versJson())
-            message = ecrire(context, uri, racine.toString(2), "Sauvegarde enregistrée.")
+            var sansPhrases: String? = null
+            try {
+                val c = ServicesRepas.contenu(context)
+                if (c.phrases.isNotEmpty() || c.tirages.isNotEmpty()) racine.put("repas", JSONObject(ServicesRepas.exporterJson(context)))
+            } catch (e: Exception) {
+                sansPhrases = e.message ?: e.javaClass.simpleName
+                Usage.log(context, "export_erreur", "repas: $sansPhrases")
+            }
+            val ok = ecrire(context, uri, racine.toString(2), "Sauvegarde enregistrée.")
+            message = if (sansPhrases != null && ok == "Sauvegarde enregistrée.") "$ok Sans les phrases ($sansPhrases)." else ok
             Usage.log(context, "export", "json")
+        }
+    }
+    val exporterRepas = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            message = try {
+                ecrire(context, uri, ServicesRepas.exporterJson(context), "Phrases enregistrées (repas.json).")
+            } catch (e: Exception) {
+                "Échec de l'export des phrases : ${e.message ?: e.javaClass.simpleName}"
+            }
+            Usage.log(context, "export", "repas")
         }
     }
     val exporterCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -121,7 +146,9 @@ fun EcranReglages(
                 message = try {
                     val (lus, cause) = joursPourExport(appCtx, health, journal, config)
                     val jours = lus ?: joursSansSante(journal.toutes())
-                    val texte = TableAnalyse.csv(jours, aujourdHui, ids, objectif.etat())
+                    // Après le calcul du Labo : sa synthèse des phrases est alors en cache (apport du jour par le modèle).
+                    val colonnes = colonnesRepas(appCtx, journal, aujourdHui, CalculLabo.enCache(journal, config)?.repas)
+                    val texte = TableAnalyse.csv(jours, aujourdHui, ids, objectif.etat(), colonnes)
                     Usage.log(appCtx, "export", if (lus != null) "analyse" else "analyse_sans_sante: $cause")
                     ecrire(
                         appCtx, uri, texte,
@@ -135,7 +162,10 @@ fun EcranReglages(
                     // Dernier recours : un fichier jamais vide, avec les réponses seules, et la cause dans le journal.
                     Usage.log(appCtx, "export_erreur", e.message ?: e.javaClass.simpleName)
                     try {
-                        val texte = TableAnalyse.csv(joursSansSante(journal.toutes()), aujourdHui, ids, objectif.etat())
+                        val texte = TableAnalyse.csv(
+                            joursSansSante(journal.toutes()), aujourdHui, ids, objectif.etat(),
+                            colonnesRepas(appCtx, journal, aujourdHui, null),
+                        )
                         ecrire(
                             appCtx, uri, texte,
                             "Le calcul complet a échoué (${e.message ?: e.javaClass.simpleName}) : table enregistrée " +
@@ -165,8 +195,19 @@ fun EcranReglages(
                     objectif.importer(it)
                     Signal.programmer(context)
                 }
-                Usage.log(context, "import", "jours=$jours")
-                "$jours jour(s) restauré(s)."
+                // Les phrases ont leur propre format et leur propre version : un échec ici ne défait pas le reste.
+                val phrases = JSONObject(texte).optJSONObject("repas")?.let {
+                    try {
+                        ServicesRepas.importerJson(context, it.toString()).toString()
+                    } catch (e: Exception) {
+                        Usage.log(context, "import_erreur", "repas: ${e.message ?: e.javaClass.simpleName}")
+                        "erreur : ${e.message ?: e.javaClass.simpleName}"
+                    }
+                }
+                Usage.log(context, "import", "jours=$jours phrases=${phrases ?: "-"}")
+                if (phrases == null) "$jours jour(s) restauré(s)."
+                else if (phrases.startsWith("erreur")) "$jours jour(s) restauré(s). Phrases non restaurées ($phrases)."
+                else "$jours jour(s) et $phrases phrase(s) restauré(s)."
             } catch (e: Exception) {
                 "Import impossible : ${e.message}"
             }
@@ -285,6 +326,17 @@ fun EcranReglages(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (aDesPhrases) {
+            OutlinedButton(onClick = { exporterRepas.launch("suivi-nutri-repas-${LocalDate.now()}.json") }) {
+                Text("Exporter les phrases (repas.json)")
+            }
+            Text(
+                "Tes phrases, leur lecture et les tirages, pour R (jsonlite). Elles sont déjà dans la sauvegarde JSON ; " +
+                    "les clés API n'y sont jamais.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }) {
             Text("Restaurer une sauvegarde")
         }
@@ -498,6 +550,17 @@ private suspend fun joursPourExport(
     }
     return null to cause
 }
+
+/** Colonnes des phrases pour la table d'analyse ; null sans phrase, ou si leur lecture échoue (la table reste celle d'avant). */
+private fun colonnesRepas(context: Context, journal: Journal, aujourdHui: LocalDate, synthese: SyntheseRepas?): ColonnesRepas? =
+    try {
+        ColonnesRepas.construire(ServicesRepas.contenu(context), journal.toutes(), ServicesRepas.table(context), aujourdHui, synthese)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Usage.log(context, "export_erreur", "repas: ${e.message ?: e.javaClass.simpleName}")
+        null
+    }
 
 /** Portée de l'export CSV : vit autant que l'appli, pour que quitter l'onglet n'interrompe pas l'écriture. */
 private val scopeExport = CoroutineScope(SupervisorJob() + Dispatchers.Default)

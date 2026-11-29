@@ -71,6 +71,9 @@ class StockRepas(private val fichier: File) {
 
     fun reglages(): ReglagesTirage = contenu().reglages
 
+    /** Date de dernière écriture du fichier (0 s'il n'existe pas) : sert de clé au cache du Labo. */
+    fun derniereModification(): Long = if (fichier.exists()) fichier.lastModified() else 0L
+
     fun phrase(id: String): PhraseRepas? = contenu().phrases.firstOrNull { it.id == id }
 
     fun phrasesDuJour(jour: LocalDate): List<PhraseRepas> =
