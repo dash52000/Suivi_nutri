@@ -1,5 +1,6 @@
 package io.github.dash52000.suivinutri.ui
 
+import io.github.dash52000.suivinutri.labo.DecompositionMarge
 import io.github.dash52000.suivinutri.labo.Intervalle
 import io.github.dash52000.suivinutri.labo.LigneContexte
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
@@ -63,6 +64,19 @@ internal object TextesRepas {
         "Portions décrites dans tes phrases : ${signeKcal(e.estimation)} entre tes premières et tes dernières 4 semaines " +
             "(entre ${signeKcal(e.bas)} et ${signeKcal(e.haut)}). C'est ce que tu écris, pas la perte mesurée : " +
             "elle est dans la cascade ci-dessus, et cette ligne ne change pas le « non expliqué »."
+
+    /**
+     * « D'où vient la marge » (lot 5 B) : une ligne par source, la plus grosse d'abord, en pourcentage entier de la
+     * variance de l'écart global. Information, pas un conseil.
+     */
+    fun margeEcart(d: DecompositionMarge): List<String> =
+        d.parts.sortedByDescending { it.second }.map { (s, p) -> "${s.libelle} : ${Math.round(p * 100)} %" }
+
+    const val AIDE_MARGE =
+        "La marge à 95 % de l'écart vient de cinq sources de bruit. Chaque part dit quelle fraction de la variance de " +
+            "l'écart elle explique, les cinq faisant 100 %. Seul le bruit de la balance est mesuré sur tes pesées ; les " +
+            "quatre autres reposent sur les hypothèses du modèle (marges de tes phrases, variabilité des repas non " +
+            "décrits, grignotage caché, eau et erreurs de la montre). Un ordre de grandeur, pas une mesure."
 
     /** Pourquoi il n'y a pas (encore) d'apport, ou null. */
     fun absence(s: SyntheseRepas): String? = if (s.moyenne == null) s.message else null

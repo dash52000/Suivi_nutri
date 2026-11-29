@@ -140,6 +140,8 @@ data class SyntheseRepas(
     val nutriments: Map<LocalDate, NutrimentsJour>,
     /** Pourquoi il n'y a pas (encore) d'apport : pas assez de pesées, de jours… Null quand tout est calculé. */
     val message: String?,
+    /** Lot 5 B : d'où vient la marge de l'écart global (parts de variance, hypothèses du modèle) ; null si non calculable. */
+    val margeEcart: DecompositionMarge? = null,
 ) {
     companion object {
         const val JOURS_MOYENNE = 28
@@ -201,6 +203,8 @@ data class SyntheseRepas(
                 jours = parJour,
                 nutriments = nutriments,
                 message = if (n < JOURS_MIN) "Moyenne sur 4 semaines dès $JOURS_MIN jours de phrases (là : ${dates.size})." else null,
+                // Un échec de cette décomposition ne coûte jamais le reste de la synthèse.
+                margeEcart = if (n >= JOURS_MIN) runCatching { res.decomposerEcartGlobal(n) }.getOrNull() else null,
             )
         }
 

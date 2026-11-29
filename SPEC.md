@@ -51,7 +51,9 @@ Tuiles cliquables avec mini-courbe, icônes Material, graphiques épurés (cône
 ### Plus tard
 Calibration des quantités (petite × 0,7, grosse × 1,4) après 6 à 8 semaines de phrases, proposée au bilan à partir de « probable » ; décomposition de l'incertitude (Labo, repliée derrière « ? ») ; levier prescriptif hebdomadaire, après l'analyse R et 8 semaines de phrases.
 
-**Lot 5 — propositions écrites le 29/11, rien de codé** : calibration des quantités, décomposition de l'incertitude, levier prescriptif. Détail, questions et réponses par défaut : `PROPOSITIONS.md` (projet : `claude/suivi-nutri-propositions-lot5.md`). Damien valide ou refuse chacune avant tout code.
+**Lot 5 — validé par Damien le 29/11 (16 h), codé dans l'ordre B → A → C, « le plus tôt possible »** (pas d'attente de l'analyse R ni de 8 semaines de phrases). Détail et décisions : `PROPOSITIONS.md` (projet : `claude/suivi-nutri-propositions-lot5.md`). Décisions : A proposé dès ◐ probable (90 %), facteur adopté rétroactif ; B derrière un « ? » du Labo ; C tirage au sort entre leviers proches, refus possible, recommandé seulement dès ◐ probable (en dessous : « à essayer »).
+- **B codé, non vérifié sur l'écran** : `SourceMarge` (balance · eau et montre · repas non décrits · marges des phrases · grignotage caché), `ModeleBiais.sigmaSources`, `ResultatBiais.decomposerEcartGlobal` (variance a posteriori de l'écart par sous-ensemble de sources, attribution de Shapley sur 32 sous-ensembles, parts ≥ 0 de somme 1), `SyntheseRepas.margeEcart`, barre empilée « D'où vient la marge ? » dans `SectionRepas`. Tests : `MargeEcartTest` (Σ toutes sources = Σ du modèle, parts, source à zéro). Seule la balance est mesurée ; les quatre autres parts reposent sur les hypothèses du modèle (dit à l'écran).
+- A et C : à coder.
 
 ## 4. Décisions qui tiennent
 - Le total vient de la balance, la répartition vient des phrases. L'appli annonce **l'écart global** en kcal/j, jamais « tes phrases surestiment de X % » (non identifiable).

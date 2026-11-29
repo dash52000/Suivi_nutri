@@ -328,6 +328,57 @@ class ModeleBiais(
         return DoubleArray(pesees.size) { niveau[pesees[it].t] }
     }
 
+    /**
+     * Covariance des pesées avec seulement les sources de bruit pour lesquelles [active] est vraie (lot 5 B). Toutes
+     * actives et [jitter] = 0 : exactement `etat(theta).sigma`. [jitter] (kg²) sur la diagonale garde la matrice
+     * inversible quand la balance est retirée.
+     */
+    fun sigmaSources(theta: DoubleArray, jitter: Double, active: (SourceMarge) -> Boolean): Array<DoubleArray> {
+        val t = nJours
+        val g = cellules.size
+        val rho = Hall.RHO
+        val uJour = hyp.sigmaUJour * hyp.sigmaUJour
+        val d = DoubleArray(t + 1)
+        val cCumul = Array(t + 1) { DoubleArray(g) }
+        for (s in 0 until t) {
+            var vPhrases = 0.0
+            var vNonDecrits = 0.0
+            val c = DoubleArray(g)
+            for (r in jours[s].repas) {
+                if (r.rien) continue
+                val e = exp(biais(theta, r))
+                val v = e * e * r.varBase
+                val cell = r.cellule
+                if (cell == null) vPhrases += v else { vNonDecrits += v; c[iCellule.getValue(cell)] += e }
+            }
+            var v = 0.0
+            if (active(SourceMarge.PHRASES)) v += vPhrases
+            if (active(SourceMarge.NON_DECRITS)) v += vNonDecrits
+            if (active(SourceMarge.GRIGNOTAGE)) v += uJour
+            var q = 0.0
+            if (active(SourceMarge.EAU_MONTRE)) { v += jours[s].varDepense; q = hyp.qNiveau }
+            d[s + 1] = d[s] + v / (rho * rho) + q
+            for (k in 0 until g) cCumul[s + 1][k] = cCumul[s][k] + c[k]
+        }
+        val nonDecrits = active(SourceMarge.NON_DECRITS)
+        val balance = active(SourceMarge.BALANCE)
+        val se2 = DoubleArray(g) { cellules[it].seMoyenne * cellules[it].seMoyenne / (rho * rho) }
+        val n = pesees.size
+        val sigma = Array(n) { DoubleArray(n) }
+        for (i in 0 until n) for (j in 0..i) {
+            var v = d[pesees[j].t]
+            if (nonDecrits) {
+                val ci = cCumul[pesees[i].t]
+                val cj = cCumul[pesees[j].t]
+                for (k in 0 until g) v += se2[k] * ci[k] * cj[k]
+            }
+            if (i == j) v += (if (balance) pesees[i].variance else 0.0) + jitter
+            sigma[i][j] = v
+            sigma[j][i] = v
+        }
+        return sigma
+    }
+
     /** Moins deux fois le log de l'a posteriori, à covariance donnée (facteur de Cholesky [l]). */
     fun critere(theta: DoubleArray, l: Array<DoubleArray>): Double {
         val mu = moyennes(theta)
@@ -341,6 +392,23 @@ class ModeleBiais(
         /** kcal/j par unité du paramètre u. */
         const val ECHELLE_U = 1000.0
     }
+}
+
+/**
+ * D'où vient la marge de l'écart global (lot 5 B). Les cinq sources de bruit du modèle : la covariance des pesées est
+ * leur somme, on peut donc en retirer une à la fois.
+ */
+enum class SourceMarge(val libelle: String) {
+    BALANCE("bruit de la balance"),
+    EAU_MONTRE("eau et montre"),
+    NON_DECRITS("repas non décrits"),
+    PHRASES("marges de tes phrases"),
+    GRIGNOTAGE("grignotage caché"),
+}
+
+/** Part de chaque source dans la variance de l'écart global : les parts sont positives et somment à 1. */
+class DecompositionMarge(val parts: List<Pair<SourceMarge, Double>>, val varianceTotale: Double) {
+    fun part(s: SourceMarge): Double = parts.first { it.first == s }.second
 }
 
 /** Résultat de l'estimation : maximum a posteriori, covariance de Laplace, et ce qu'il faut pour conditionner les apports. */
@@ -408,6 +476,55 @@ class ResultatBiais(
         return Intervalle(ecart, ecart - e, ecart + e)
     }
 
+    /**
+     * D'où vient la marge de l'[ecartGlobal] (lot 5 B). Variance a posteriori de l'écart, calculée avec seulement les
+     * sources d'un sous-ensemble S (θ et dérivées au maximum a posteriori, sans refaire l'optimisation) ; la part de
+     * chaque source est sa contribution de Shapley sur les 5 sources (32 sous-ensembles), donc les parts somment à 1
+     * quel que soit l'ordre. Une source de plus ne peut que grossir la variance : aucune part n'est négative.
+     * Null si une matrice n'est pas inversible ou si la variance est nulle. Dépend des hypothèses du modèle.
+     */
+    fun decomposerEcartGlobal(nJours: Int = modele.nJours): DecompositionMarge? {
+        val m = modele
+        val debut = (m.nJours - nJours).coerceAtLeast(0)
+        val n = (m.nJours - debut).toDouble()
+        val grad = DoubleArray(m.nParam)
+        for (s in debut until m.nJours) for (j in 0 until m.nParam) grad[j] += etat.jacF[s][j] / n
+        val k = SourceMarge.entries.size
+        val valeurs = DoubleArray(1 shl k)
+        for (masque in 0 until (1 shl k)) valeurs[masque] = varianceAvec(masque, grad) ?: return null
+        val fact = DoubleArray(k + 1).also { f -> f[0] = 1.0; for (i in 1..k) f[i] = f[i - 1] * i }
+        val phi = DoubleArray(k)
+        for (i in 0 until k) for (masque in 0 until (1 shl k)) {
+            if (masque and (1 shl i) != 0) continue
+            val taille = Integer.bitCount(masque)
+            phi[i] += fact[taille] * fact[k - taille - 1] / fact[k] * (valeurs[masque or (1 shl i)] - valeurs[masque])
+        }
+        val positives = DoubleArray(k) { max(0.0, phi[it]) }
+        val somme = positives.sum()
+        if (!(somme > 1e-12)) return null
+        return DecompositionMarge(SourceMarge.entries.mapIndexed { i, s -> s to positives[i] / somme }, valeurs[(1 shl k) - 1])
+    }
+
+    /** Variance de gradᵀθ quand seules les sources du [masque] (bit = ordinal de [SourceMarge]) font du bruit. */
+    private fun varianceAvec(masque: Int, grad: DoubleArray): Double? {
+        val m = modele
+        val p = m.nParam
+        val n = m.pesees.size
+        val sigma = m.sigmaSources(theta, JITTER) { (masque shr it.ordinal) and 1 == 1 }
+        val l = BiaisRepas.choleskyStrict(sigma) ?: return null
+        val xJac = Array(n) { DoubleArray(p) }
+        for (j in 0 until p) {
+            val col = BiaisRepas.descente(l, DoubleArray(n) { etat.jacMu[it][j] })
+            for (i in 0 until n) xJac[i][j] = col[i]
+        }
+        val h = Array(p) { i -> DoubleArray(p) { j -> if (i == j) 1.0 / (m.sigmaPrior[i] * m.sigmaPrior[i]) else 0.0 } }
+        for (i in 0 until n) for (a in 0 until p) for (b in 0 until p) h[a][b] += xJac[i][a] * xJac[i][b]
+        val inv = Stats.inverser(h) ?: return null
+        var v = 0.0
+        for (a in 0 until p) for (b in 0 until p) v += grad[a] * inv[a][b] * grad[b]
+        return v
+    }
+
     /** Biais appris : global, midi, soir, puis chaque contexte (kcal vrais = ĉ × exp(β)). */
     fun biais(): List<BiaisContexte> {
         val m = modele
@@ -445,6 +562,11 @@ class ResultatBiais(
 
     /** Un repas tel que le modèle le lit (valeur, variance, indices des paramètres). */
     fun lire(r: RepasObserve): RepasModele = BiaisRepas.lire(r, cellules, modele.etiquettes, modele.hyp)
+
+    private companion object {
+        /** kg² ajoutés à la diagonale de la covariance des pesées dans la décomposition (balance retirée : matrice quand même inversible). */
+        const val JITTER = 1e-9
+    }
 }
 
 object BiaisRepas {

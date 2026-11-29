@@ -1,15 +1,30 @@
 package io.github.dash52000.suivinutri.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.dash52000.suivinutri.labo.DecompositionMarge
 import io.github.dash52000.suivinutri.labo.Niveau
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 
@@ -25,6 +40,7 @@ internal fun SectionRepasLabo(s: SyntheseRepas) {
         LigneRepas(listOfNotNull(TextesRepas.moyenne(s), TextesRepas.repartition(s)).joinToString("\n"))
         TextesRepas.hier(s)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         s.ecartGlobal?.let { LigneRepas(TextesRepas.ecartGlobal(it)) }
+        s.margeEcart?.let { MargeEcart(it) }
         val contextes = s.contextes.filter { it.niveau != Niveau.AUCUN }
         if (contextes.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -45,6 +61,43 @@ internal fun CarteApportBilan(s: SyntheseRepas) {
         TextesRepas.moyenne(s)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         TextesRepas.repartition(s)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         s.ecartGlobal?.let { Text(TextesRepas.ecartGlobal(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/**
+ * « D'où vient la marge » (lot 5 B), derrière un « ? » : une barre empilée, la plus grosse source en accent, les autres
+ * en gris plus ou moins foncés, chacune nommée en toutes lettres dessous. Aucun conseil.
+ */
+@Composable
+private fun MargeEcart(d: DecompositionMarge) {
+    var ouvert by remember { mutableStateOf(false) }
+    TextButton(onClick = { ouvert = !ouvert }) { Text(if (ouvert) "Masquer d'où vient la marge" else "D'où vient la marge ?") }
+    if (!ouvert) return
+    val triees = d.parts.sortedByDescending { it.second }
+    val gris = MaterialTheme.colorScheme.onSurfaceVariant
+    val couleurs = triees.indices.map { i ->
+        if (i == 0) MaterialTheme.colorScheme.primary else gris.copy(alpha = (0.65f - 0.12f * (i - 1)).coerceAtLeast(0.2f))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+            triees.forEachIndexed { i, (_, p) ->
+                if (p > 0.0) Box(Modifier.weight(p.toFloat()).height(14.dp).background(couleurs[i]))
+            }
+        }
+        triees.forEachIndexed { i, (s, p) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(couleurs[i]))
+                Text(
+                    "  ${s.libelle} : ${Math.round(p * 100)} %",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Text(
+            TextesRepas.AIDE_MARGE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

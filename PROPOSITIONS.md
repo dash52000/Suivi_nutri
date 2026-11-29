@@ -63,13 +63,15 @@
 
 ---
 
-## Récap des questions (réponses par défaut si tu ne dis rien : celles que je conseille)
+## Décisions de Damien (29/11/2026, 16 h) : les trois propositions sont validées
 
-| | Question | Par défaut |
+| | Question | Réponse |
 |---|---|---|
-| A | Seuil de proposition | probable (90 %) |
+| A | Seuil de proposition | ◐ probable (90 %) |
 | A | Facteur adopté : passé compris ? | oui, rétroactif |
 | B | Où l'afficher | derrière un « ? » du Labo |
 | C | Tirage entre leviers proches | oui, avec refus possible |
-| C | Seuil de prescription | probable |
-| C | Quand coder | après l'analyse R et 8 semaines de phrases |
+| C | Seuil de prescription | ◐ probable |
+| C | Quand coder | **le plus tôt possible** (pas d'attente de l'analyse R ni des 8 semaines de phrases) |
+
+Conséquences : ordre de codage B, A, C. Règle allégée du 29/11 : pas de simulation avant de coder, seulement des tests ciblés sur les calculs. Comme C est codé avant l'analyse R, il ne recommande un levier qu'à partir de « probable » ; en dessous il dit seulement « à essayer ».
