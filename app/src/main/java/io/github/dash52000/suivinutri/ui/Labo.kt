@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,7 +15,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,7 +102,7 @@ fun EcranLabo(health: HealthData, journal: Journal, config: Configuration, modif
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (val e = etat) {
             EtatLabo.Chargement -> {
@@ -117,23 +124,45 @@ fun EcranLabo(health: HealthData, journal: Journal, config: Configuration, modif
     }
 }
 
-/** Titre de partie, avec son explication repliée derrière « ? » (v1.14). */
+/**
+ * Partie du Labo (design v2) : repliée par défaut, un tap sur le titre la déplie ; [ouverte] : ouverte au départ. Son
+ * explication reste derrière « ? » (v1.14). Le contenu n'est composé que dépliée.
+ */
 @Composable
-internal fun Section(titre: String, aide: String?, petit: Boolean = false, contenu: @Composable () -> Unit) {
-    var ouvert by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+internal fun Section(titre: String, aide: String?, petit: Boolean = false, ouverte: Boolean = false, contenu: @Composable () -> Unit) {
+    var deplie by rememberSaveable(titre) { mutableStateOf(ouverte) }
+    var aideOuverte by remember { mutableStateOf(false) }
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { deplie = !deplie }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 titre,
                 style = if (petit) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            if (aide != null) TextButton(onClick = { ouvert = !ouvert }) { Text(if (ouvert) "×" else "?") }
+            Icon(
+                if (deplie) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (deplie) "Replier" else "Déplier",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        if (aide != null && ouvert) {
-            Text(aide, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (deplie) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                if (aide != null) {
+                    TextButton(onClick = { aideOuverte = !aideOuverte }) { Text(if (aideOuverte) "Masquer l'explication" else "Comment ça se lit ?") }
+                    if (aideOuverte) {
+                        Text(aide, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                contenu()
+            }
         }
-        contenu()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -161,6 +190,7 @@ private fun ContenuLabo(etat: EtatLabo.Pret) {
         "Les liens probables ou solides, toutes questions confondues, les plus sûrs d'abord. Une quarantaine de liens " +
             "sont suivis : de temps en temps, un « probable » est un faux positif. S'il est vrai, il finit solide ; " +
             "sinon il redescend, et le bilan du dimanche le dit. $AIDE_PREUVE",
+        ouverte = true,
     ) {
         val sus = Liens.annonces(r)
         if (sus.isEmpty()) {
@@ -176,7 +206,7 @@ private fun ContenuLabo(etat: EtatLabo.Pret) {
                         Column {
                             Text(l.phrase, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "${l.chiffre} · ${l.niveau.libelle} (${pourcent(l.prob)})",
+                                "${l.chiffre} · ${l.niveau.avecSymbole()} (${pourcent(l.prob)})",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -379,8 +409,8 @@ private fun ContenuLabo(etat: EtatLabo.Pret) {
 
 /** Texte du niveau de preuve : sens attendu, sinon sens inverse s'il atteint au moins une piste. */
 private fun texteNiveau(prob: Double, niveau: Niveau, niveauInverse: Niveau, sens: String, sensInverse: String): String = when {
-    niveau != Niveau.AUCUN -> "probabilité que $sens : ${pourcent(prob)} (${niveau.libelle})"
-    niveauInverse != Niveau.AUCUN -> "probabilité que $sensInverse : ${pourcent(1 - prob)} (${niveauInverse.libelle})"
+    niveau != Niveau.AUCUN -> "probabilité que $sens : ${pourcent(prob)} (${niveau.avecSymbole()})"
+    niveauInverse != Niveau.AUCUN -> "probabilité que $sensInverse : ${pourcent(1 - prob)} (${niveauInverse.avecSymbole()})"
     else -> "probabilité que $sens : ${pourcent(prob)} (pas encore de piste)"
 }
 

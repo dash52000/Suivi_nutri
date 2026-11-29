@@ -10,28 +10,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -123,12 +123,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Onglet(val libelle: String, val icone: ImageVector) {
-    SOIR("Ce soir", Icons.Filled.Edit),
-    CAP("Cap", Icons.Filled.Star),
-    DONNEES("Données", Icons.Filled.DateRange),
-    LABO("Labo", Icons.Filled.Build),
-    REGLAGES("Réglages", Icons.Filled.Settings),
+/** Icône pleine pour l'onglet ouvert, au trait pour les autres. */
+enum class Onglet(val libelle: String, val icone: ImageVector, val iconePleine: ImageVector) {
+    SOIR("Ce soir", Icons.Outlined.Bedtime, Icons.Filled.Bedtime),
+    CAP("Cap", Icons.Outlined.Explore, Icons.Filled.Explore),
+    DONNEES("Données", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
+    LABO("Labo", Icons.Outlined.Science, Icons.Filled.Science),
+    REGLAGES("Réglages", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
 @Composable
@@ -187,7 +188,7 @@ fun App(
                     NavigationBarItem(
                         selected = onglet == o,
                         onClick = { onglet = o },
-                        icon = { Icon(o.icone, contentDescription = null) },
+                        icon = { Icon(if (onglet == o) o.iconePleine else o.icone, contentDescription = null) },
                         label = { Text(o.libelle) },
                     )
                 }
@@ -203,17 +204,4 @@ fun App(
             Onglet.REGLAGES -> EcranReglages(journal, config, health, objectif, m)
         }
     }
-}
-
-@Composable
-fun SuiviNutriTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors, content = content)
 }

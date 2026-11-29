@@ -1,6 +1,7 @@
 package io.github.dash52000.suivinutri.ui
 
 import io.github.dash52000.suivinutri.labo.Intervalle
+import io.github.dash52000.suivinutri.labo.Niveau
 import io.github.dash52000.suivinutri.labo.PointPoids
 import kotlin.math.roundToLong
 import java.time.format.DateTimeFormatter
@@ -21,6 +22,14 @@ internal fun ic(i: Intervalle, decimales: Int, unite: String): String =
     "IC 95 % : ${signe(i.bas, decimales, unite)} à ${signe(i.haut, decimales, unite)}"
 
 internal fun pourcent(p: Double): String = String.format(Locale.FRENCH, "%.0f %%", p * 100)
+
+/** Niveau de preuve, toujours avec le mot : ○ piste · ◐ probable · ● solide (le symbole seul ne dit rien à un lecteur d'écran). */
+internal fun Niveau.avecSymbole(): String = when (this) {
+    Niveau.AUCUN -> libelle
+    Niveau.PISTE -> "○ $libelle"
+    Niveau.PROBABLE -> "◐ $libelle"
+    Niveau.SOLIDE -> "● $libelle"
+}
 
 internal val formatCourt: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 

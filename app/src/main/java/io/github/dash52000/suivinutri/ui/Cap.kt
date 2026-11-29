@@ -388,10 +388,29 @@ private fun CarteCap(
             val s = r.semaineEnCours
             val a = s.adherence
             val levier = s.levier?.let { l -> if (a == null) "pas encore de réponse" else "tenu ${nombreCourt(a.tenus)} sur ${a.repondus}" }
+            // Design v2 : trois tuiles, chacune avec la forme de ses dernières semaines ; un tap dit ce que le chiffre veut dire.
+            val huit = r.semaines.takeLast(8)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chiffre("Tendance", tendance, fTendance, Modifier.weight(1f))
-                Chiffre("Effort", effort, fEffort, Modifier.weight(1f))
-                Chiffre("Levier", levier ?: "—", s.levier ?: "aucun choisi", Modifier.weight(1f))
+                Tuile(
+                    "Tendance", tendance, fTendance,
+                    courbe = poids.takeLast(56).map { it.tendance },
+                    explication = "Ton poids lissé, corrigé de l'eau. La courbe : les 8 dernières semaines.",
+                    modifier = Modifier.weight(1f),
+                )
+                Tuile(
+                    "Effort", effort, fEffort,
+                    courbe = huit.map { it.mesure?.effort?.estimation },
+                    explication = "De combien tu manges moins (ou bouges plus) qu'à ton équilibre de départ, en kcal/j, " +
+                        "lu sur la tendance des 2 dernières semaines. La courbe : une valeur par semaine.",
+                    modifier = Modifier.weight(1f),
+                )
+                Tuile(
+                    "Levier", levier ?: "—", s.levier ?: "aucun choisi",
+                    courbe = huit.map { w -> w.adherence?.takeIf { it.repondus > 0 }?.let { it.tenus / it.repondus } },
+                    explication = "Le levier choisi pour la semaine et combien de fois tu l'as tenu. La courbe : la part " +
+                        "tenue, semaine par semaine.",
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             Text(
@@ -429,17 +448,6 @@ private fun CarteCap(
                     (r.niveauActuel?.let { a2 -> r.niveauDepart?.let { d -> ", tendance ${signe(a2 - d, 1, "kg")}" } } ?: "") + ".",
                 style = MaterialTheme.typography.bodySmall,
             )
-        }
-    }
-}
-
-@Composable
-private fun Chiffre(titre: String, valeur: String, fourchette: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(titre, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(valeur, style = MaterialTheme.typography.titleSmall)
-        if (fourchette.isNotEmpty()) {
-            Text(fourchette, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

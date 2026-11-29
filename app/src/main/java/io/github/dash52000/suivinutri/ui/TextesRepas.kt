@@ -55,7 +55,7 @@ internal object TextesRepas {
     fun contexte(l: LigneContexte): String {
         val sens = if (l.ecartPct > 0) "plus lourds" else "plus légers"
         return "${l.libelle} : repas $sens que ta phrase ne le dit, d'environ ${nombre(abs(l.ecartPct), 0)} % de plus ou de moins que " +
-            "les autres du même moment · ${l.niveau.libelle} (${l.nRepas} repas)"
+            "les autres du même moment · ${l.niveau.avecSymbole()} (${l.nRepas} repas)"
     }
 
     /** La part « portions » : ce que les phrases disent des repas, entre les 4 premières et les 4 dernières semaines. */
