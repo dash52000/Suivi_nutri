@@ -25,6 +25,9 @@ enum class Condition {
 
     /** Seulement si le déjeuner n'a pas été pris à l'extérieur (et que le lieu est renseigné). */
     MIDI_PAS_EXTERIEUR,
+
+    /** Seulement le dimanche (v1.20) : la question de fin de semaine. */
+    DIMANCHE,
 }
 
 data class Question(
@@ -50,6 +53,9 @@ object Questionnaire {
     const val ID_MIDI_LIEU = "midi_lieu"
     const val MIDI_EXTERIEUR = "exterieur"
     const val ID_ALCOOL = "alcool"
+
+    /** v1.20 : la semaine qui se ferme était-elle représentative ? Codes : normale, hors_norme, pas_sur. */
+    const val ID_SEMAINE_REPRESENTATIVE = "semaine_representative"
 
     /** Dans l'ordre de la journée. */
     val questions: List<Question> = listOf(
@@ -93,6 +99,12 @@ object Questionnaire {
             options("non" to "Non", "petite" to "Petite part", "normale" to "Part normale", "tupp" to "Mis dans le tupp"),
         ),
         Question("tupp", "Tupp remplis ?", OUI_NON, Condition.BEAUX_PARENTS),
+
+        Question(
+            ID_SEMAINE_REPRESENTATIVE, "Cette semaine, c'était une semaine représentative ?",
+            options("normale" to "Normale", "hors_norme" to "Hors norme", "pas_sur" to "Pas sûr"),
+            Condition.DIMANCHE, Moment.JOURNEE,
+        ),
 
         Question("cafes", "Cafés aujourd'hui", options("0" to "0", "1" to "1", "2" to "2", "3+" to "3+"), moment = Moment.JOURNEE),
 

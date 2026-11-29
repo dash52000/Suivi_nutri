@@ -254,6 +254,19 @@ class SaisieRepas(
         return true
     }
 
+    /**
+     * Relecture après coup d'un aliment (v1.20) : − (−15 %), = (retire la correction) ou + (+15 %) ; retaper le même
+     * l'efface. Les kcal de la phrase se recalculent d'elles-mêmes : elles ne sont jamais stockées. Le journal ne garde ni
+     * le texte ni le nom de l'aliment.
+     */
+    fun corriger(phraseId: String, nomAliment: String, delta: Int) {
+        val p = stock.phrase(phraseId) ?: return
+        val nouveau = Corrections.suivante(p.corrections[Corrections.cle(nomAliment)] ?: 0, delta)
+        if (stock.definirCorrection(phraseId, nomAliment, nouveau)) {
+            journal("correction_aliment", "moment=${p.moment.code};valeur=${if (nouveau == 0) "retiree" else Corrections.libelle(nouveau)}")
+        }
+    }
+
     /** Le tap petite · normale · grosse d'une phrase ; retaper le même l'efface. */
     fun choisirQuantite(phraseId: String, quantite: Quantite) {
         val p = stock.phrase(phraseId) ?: return

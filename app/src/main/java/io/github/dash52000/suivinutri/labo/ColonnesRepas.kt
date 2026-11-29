@@ -2,6 +2,7 @@ package io.github.dash52000.suivinutri.labo
 
 import io.github.dash52000.suivinutri.data.EntreeJour
 import io.github.dash52000.suivinutri.repas.ContenuRepas
+import io.github.dash52000.suivinutri.repas.LectureRepas
 import io.github.dash52000.suivinutri.repas.Moment
 import io.github.dash52000.suivinutri.repas.Observation
 import io.github.dash52000.suivinutri.repas.TableCiqual
@@ -29,7 +30,10 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
         val ENTETE: List<String> =
             MOMENTS.flatMap { m -> listOf("kcal_phrase_${m.code}", "obs_${m.code}", "origine_${m.code}", "pi_${m.code}") } +
                 listOf("apport_kcal", "apport_bas", "apport_haut") + MOMENTS.map { "apport_${it.code}" } +
-                listOf("proteines_phrases_g", "sel_soir_g", "glucides_soir_g")
+                listOf("proteines_phrases_g", "sel_soir_g", "glucides_soir_g") +
+                // v1.20 : relecture après coup. Le nombre de phrases du jour relues par Damien (±15 % d'un aliment) et les kcal
+                // des phrases lues du jour telles que le LLM les a lues, sans correction : la lecture brute reste exportée.
+                listOf("phrases_corrigees_n", "kcal_phrases_brutes")
 
         private val VIDE: List<String> = ENTETE.map { "NA" }
 
@@ -47,7 +51,9 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
             if (contenu.phrases.isEmpty() && contenu.tirages.isEmpty()) return null
             val repas = ObservationsRepas.construire(contenu, entrees, table, aujourdHui).groupBy { it.jour }
             val nutriments = synthese?.nutriments ?: NutrimentsRepas.parJour(contenu, table)
-            val jours = (repas.keys + nutriments.keys + (synthese?.jours?.keys ?: emptySet())).toSortedSet()
+            val extractions = contenu.extractions.groupBy { it.phraseId }.mapValues { (_, l) -> l.maxBy { it.horodatage } }
+            val phrasesDuJour = contenu.phrases.groupBy { it.jour }
+            val jours = (repas.keys + nutriments.keys + (synthese?.jours?.keys ?: emptySet()) + phrasesDuJour.keys).toSortedSet()
             val resultat = HashMap<LocalDate, List<String>>()
             for (d in jours) {
                 val cellules = ArrayList<String>(ENTETE.size)
@@ -74,6 +80,12 @@ class ColonnesRepas private constructor(private val parJour: Map<LocalDate, List
                 cellules += nombre(n?.proteinesG, 0)
                 cellules += nombre(n?.selSoirG, 2)
                 cellules += nombre(n?.glucidesSoirG, 0)
+                val dujour = phrasesDuJour[d].orEmpty()
+                cellules += if (dujour.isEmpty()) "NA" else dujour.count { it.corrections.isNotEmpty() }.toString()
+                val brutes = dujour.mapNotNull { p ->
+                    extractions[p.id]?.let { LectureRepas.lire(p.copy(corrections = emptyMap()), it, table)?.kcal }
+                }
+                cellules += nombre(brutes.takeIf { it.isNotEmpty() }?.sum(), 0)
                 resultat[d] = cellules
             }
             return ColonnesRepas(resultat)

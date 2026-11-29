@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,15 +34,22 @@ import io.github.dash52000.suivinutri.llm.Fournisseur
 import io.github.dash52000.suivinutri.llm.Fournisseurs
 import io.github.dash52000.suivinutri.llm.HttpTransport
 import io.github.dash52000.suivinutri.llm.Issue
+import io.github.dash52000.suivinutri.llm.ReglageIa
 import io.github.dash52000.suivinutri.llm.ResultatTest
 import io.github.dash52000.suivinutri.llm.Schema
+import io.github.dash52000.suivinutri.llm.Sorties
+import io.github.dash52000.suivinutri.repas.ServicesRepas
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
- * Réglages de la lecture des phrases (lot v1.18 B, étape 1) : clés Gemini et Groq, chaîne de modèles, « Tester les
- * modèles ». Une clé n'est jamais réaffichée après saisie : seulement « clé enregistrée · •••• 1234 ».
+ * « IA et confidentialité » (v1.18 B étape 1, v1.20) : interrupteur de la lecture par l'IA, ce qui sort du téléphone,
+ * clés Gemini et Groq, chaîne de modèles, « Tester les modèles ». Une clé n'est jamais réaffichée après saisie :
+ * seulement « clé enregistrée · •••• 1234 ».
  */
 @Composable
 internal fun SectionLectureIa() {
@@ -52,17 +60,41 @@ internal fun SectionLectureIa() {
     var editionChaine by remember { mutableStateOf<String?>(null) }
     var resultats by remember { mutableStateOf<List<ResultatTest>?>(null) }
     var testEnCours by remember { mutableStateOf(false) }
+    var iaActive by remember { mutableStateOf(ReglageIa.actif(context)) }
     val scope = rememberCoroutineScope()
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Lecture des phrases du repas", style = MaterialTheme.typography.titleMedium)
+        Text("IA et confidentialité", style = MaterialTheme.typography.titleMedium)
         Text(
             "Facultatif. Sans clé, rien ne change dans l'appli. Les clés restent chiffrées sur ce téléphone : ni dans " +
-                "la sauvegarde, ni dans l'export ; à ressaisir après un changement de téléphone. Seuls le texte de la " +
-                "phrase et son moment sont envoyés (offre gratuite : Google peut les relire).",
+                "la sauvegarde, ni dans l'export ; à ressaisir après un changement de téléphone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // v1.20 : coupure franche. IA coupée = plus aucun envoi ; les phrases restent notées, en attente, et sont lues à la réactivation.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Lecture des phrases par l'IA", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (iaActive) "Active : tes phrases du repas sont lues par un modèle (voir ci-dessous ce qui part)."
+                    else "Coupée : rien n'est envoyé. Tes phrases restent notées et seront lues quand tu réactives.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = iaActive,
+                onCheckedChange = {
+                    iaActive = it
+                    ReglageIa.regler(context, it)
+                    Usage.log(context, "reglage", "ia_active=$it")
+                    if (it) ServicesRepas.traiterEnAttente(context)
+                },
+            )
+        }
+
+        PanneauSorties(context, iaActive)
 
         Fournisseur.entries.forEach { f ->
             LigneCle(coffre, f, version) {
@@ -104,7 +136,7 @@ internal fun SectionLectureIa() {
 
         val aucuneCle = remember(version) { coffre.aucune() }
         OutlinedButton(
-            enabled = !aucuneCle && !testEnCours && editionChaine == null,
+            enabled = iaActive && !aucuneCle && !testEnCours && editionChaine == null,
             onClick = {
                 testEnCours = true
                 resultats = null
@@ -130,6 +162,53 @@ internal fun SectionLectureIa() {
                 color = MaterialTheme.colorScheme.primary,
             )
             liste.forEach { r -> Text(ligneTest(r), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** « Ce qui sort du téléphone » : ce qui part, ce qui ne part jamais, et le compte des envois des 14 derniers jours. Jamais de texte. */
+@Composable
+private fun PanneauSorties(context: android.content.Context, iaActive: Boolean) {
+    var ouvert by remember { mutableStateOf(false) }
+    val resume = remember(ouvert, iaActive) {
+        if (!ouvert) null else Sorties.resumer(Usage.exporter(context), LocalDate.now().minusDays(13))
+    }
+    TextButton(onClick = { ouvert = !ouvert }) { Text(if (ouvert) "Masquer ce qui sort du téléphone" else "Ce qui sort du téléphone") }
+    if (!ouvert) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Ce qui part, et seulement quand l'IA est active :", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "• le texte de la phrase du repas et son moment (midi, soir…), vers Google Gemini ou Groq, quand tu la notes ou la fais relire ;\n" +
+                "• sur l'offre gratuite de Google, ces textes peuvent être relus par des humains et servir à améliorer ses modèles.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("Ce qui ne part jamais :", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            "• tes pesées, tes dates, tes réponses du soir, tes objectifs ;\n" +
+                "• tes clés (elles restent chiffrées ici) ;\n" +
+                "• les calories : elles se calculent sur le téléphone, avec la table CIQUAL.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        resume?.let { r ->
+            Text("Envois des 14 derniers jours", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            if (r.jours.isEmpty()) {
+                Text("Aucun envoi.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                val format = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
+                r.jours.forEach { j ->
+                    val parties = buildList {
+                        if (j.gemini > 0) add("${j.gemini} vers Gemini")
+                        if (j.groq > 0) add("${j.groq} vers Groq")
+                        if (j.tests > 0) add("${j.tests} test${if (j.tests > 1) "s" else ""} (phrase fixe)")
+                    }
+                    Text("${j.jour.format(format)} : ${parties.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "${r.total} lecture${if (r.total > 1) "s" else ""} au total. Le journal ne garde que le fournisseur, le modèle et le résultat : jamais le texte.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

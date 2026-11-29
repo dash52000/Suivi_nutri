@@ -24,6 +24,8 @@ data class RepasLu(
     val ligneStandard: Boolean,
     val tags: TagsLus,
     val confiance: Confiance,
+    /** Au moins un aliment a été relu après coup (−15 % ou +15 %) : la lecture est marquée « corrigée » (v1.20). */
+    val corrigee: Boolean = false,
 )
 
 object LectureRepas {
@@ -53,8 +55,12 @@ object LectureRepas {
                 grammes *= quantite.facteur
                 portion = if (quantite == Quantite.PETITE) PortionSource.PETITE else PortionSource.GROSSE
             }
+            // v1.20 : relecture après coup, ± 15 % des grammes lus ; l'extraction brute n'est pas touchée.
+            val delta = phrase.corrections[Corrections.cle(a.nom)] ?: 0
+            if (delta != 0) grammes *= Corrections.facteur(delta)
             Estimation.aliment(table, a.nom, grammes, portion, confiance, phrase.origine, a.moment, a.rab, nComparables, ecartDetecte)
         }
+        val corrigee = lue.aliments.any { (phrase.corrections[Corrections.cle(it.nom)] ?: 0) != 0 }
         val boissons = lue.boissons.map { b ->
             Estimation.boisson(table, b.nom, b.format, b.degre, confiance, phrase.origine, nComparables, ecartDetecte)
         }
@@ -68,6 +74,7 @@ object LectureRepas {
             ligneStandard = lue.aliments.any { it.portionSource == "standard" },
             tags = lue.tags,
             confiance = confiance,
+            corrigee = corrigee,
         )
     }
 

@@ -151,6 +151,22 @@ class StockRepas(private val fichier: File) {
         return true
     }
 
+    /**
+     * Relecture après coup d'un aliment (v1.20) : [delta] −1, 0 (retire la correction) ou +1. L'extraction brute n'est pas
+     * touchée. Faux si la phrase est inconnue.
+     */
+    @Synchronized
+    fun definirCorrection(id: String, nomAliment: String, delta: Int): Boolean {
+        val c = contenu()
+        if (c.phrases.none { it.id == id }) return false
+        val cle = Corrections.cle(nomAliment)
+        if (cle.isEmpty()) return false
+        ecrire(c.copy(phrases = c.phrases.map { p ->
+            if (p.id != id) p else p.copy(corrections = if (delta == 0) p.corrections - cle else p.corrections + (cle to delta.coerceIn(-1, 1)))
+        }))
+        return true
+    }
+
     @Synchronized
     fun enregistrerTirage(t: TirageMoment) {
         val c = contenu()
@@ -268,6 +284,10 @@ class StockRepas(private val fichier: File) {
                         put("tardive", p.tardive)
                         put("horodatage", p.horodatage.toString())
                         p.quantite?.let { put("quantite", it.code) } // absent = pas de tap (fichiers d'avant l'étape 6 inchangés)
+                        // v1.20 : absent = aucune correction (fichiers d'avant inchangés, octet pour octet).
+                        if (p.corrections.isNotEmpty()) putJsonObject("corrections") {
+                            p.corrections.entries.sortedBy { it.key }.forEach { (nom, d) -> put(nom, d) }
+                        }
                     })
                 }
             }
@@ -319,6 +339,9 @@ class StockRepas(private val fichier: File) {
                     tardive = p.getValue("tardive").jsonPrimitive.boolean,
                     horodatage = Instant.parse(p.texte("horodatage")),
                     quantite = p["quantite"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.let(Quantite::depuisCode),
+                    corrections = p["corrections"]?.takeIf { it !is JsonNull }?.jsonObject
+                        ?.mapValues { (_, v) -> v.jsonPrimitive.int.coerceIn(-1, 1) }
+                        ?.filterValues { it != 0 }.orEmpty(),
                 )
             }
             val tirages = (o["tirages"]?.jsonArray ?: emptyList()).map { it.jsonObject }.map { t ->

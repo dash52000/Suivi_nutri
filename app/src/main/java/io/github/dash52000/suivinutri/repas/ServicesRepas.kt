@@ -7,6 +7,7 @@ import io.github.dash52000.suivinutri.llm.ChaineReglee
 import io.github.dash52000.suivinutri.llm.CoffreCles
 import io.github.dash52000.suivinutri.llm.Extracteur
 import io.github.dash52000.suivinutri.llm.HttpTransport
+import io.github.dash52000.suivinutri.llm.ReglageIa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,8 +74,18 @@ object ServicesRepas {
         return n
     }
 
-    /** Lit la phrase en arrière-plan ; l'écran se recharge à la fin. Sans effet si la phrase est déjà lue. */
+    /** v1.20 : « IA coupée » (Réglages). Coupée, aucun texte ne part ; les phrases restent en attente. */
+    fun iaActive(context: Context): Boolean = ReglageIa.actif(context)
+
+    /** Relecture après coup d'un aliment (− / = / +) : les kcal de la phrase se recalculent, l'écran et le Labo se rechargent. */
+    fun corriger(context: Context, phraseId: String, nomAliment: String, delta: Int) {
+        services(context).saisie.corriger(phraseId, nomAliment, delta)
+        _version.update { it + 1 }
+    }
+
+    /** Lit la phrase en arrière-plan ; l'écran se recharge à la fin. Sans effet si la phrase est déjà lue ou si l'IA est coupée. */
     fun lireEnArriere(context: Context, phraseId: String) {
+        if (!ReglageIa.actif(context)) return
         val s = services(context)
         portee.launch {
             _enCours.update { it + phraseId }
@@ -91,6 +102,7 @@ object ServicesRepas {
 
     /** Reprend les phrases restées en attente (hors ligne, budget épuisé…), une à la fois, en s'arrêtant au premier échec. */
     fun traiterEnAttente(context: Context) {
+        if (!ReglageIa.actif(context)) return
         val s = services(context)
         portee.launch {
             try {

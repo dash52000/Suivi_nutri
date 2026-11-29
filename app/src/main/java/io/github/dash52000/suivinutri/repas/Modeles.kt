@@ -178,7 +178,31 @@ data class PhraseRepas(
     val tardive: Boolean,
     val horodatage: Instant,
     val quantite: Quantite? = null,
+    /**
+     * Relecture après coup (v1.20) : par aliment (clé = [Corrections.cle]), −1 « j'en ai mangé moins » ou +1 « plus »,
+     * soit −15 % ou +15 % des grammes lus. Jamais écrit dans l'extraction : la lecture brute reste intacte et exportée.
+     */
+    val corrections: Map<String, Int> = emptyMap(),
 )
+
+/** Relecture après coup des aliments d'une phrase : le pas est de 15 % des grammes lus. */
+object Corrections {
+    const val PAS = 0.15
+
+    /** Clé d'un aliment dans [PhraseRepas.corrections] : son nom, sans espace de bord ni majuscule. */
+    fun cle(nom: String): String = nom.trim().lowercase(java.util.Locale.ROOT)
+
+    fun facteur(delta: Int): Double = 1.0 + PAS * delta.coerceIn(-1, 1)
+
+    /** Même geste que le tap de quantité : retaper la même valeur l'efface (0 = « = »). */
+    fun suivante(actuelle: Int, demandee: Int): Int = if (actuelle == demandee || demandee == 0) 0 else demandee.coerceIn(-1, 1)
+
+    fun libelle(delta: Int): String = when {
+        delta < 0 -> "−15 %"
+        delta > 0 -> "+15 %"
+        else -> "="
+    }
+}
 
 /**
  * Un moment d'un jour soumis au tirage, avec la probabilité [pi] réellement utilisée et la graine : les poids 1/π

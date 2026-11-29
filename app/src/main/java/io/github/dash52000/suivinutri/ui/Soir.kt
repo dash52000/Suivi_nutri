@@ -164,6 +164,7 @@ fun EcranSoir(
         Condition.SEANCE_MIDI -> seanceMidi != false
         Condition.BEAUX_PARENTS, Condition.MIDI_PAS_EXTERIEUR ->
             Questionnaire.conditionRemplie(q.condition, entree.reponses) == true
+        Condition.DIMANCHE -> date.dayOfWeek == java.time.DayOfWeek.SUNDAY
     }
 
     Column(

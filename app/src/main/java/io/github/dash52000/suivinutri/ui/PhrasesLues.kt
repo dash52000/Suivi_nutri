@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -19,11 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.github.dash52000.suivinutri.data.Usage
+import io.github.dash52000.suivinutri.repas.Corrections
 import io.github.dash52000.suivinutri.repas.LignePhrase
 import io.github.dash52000.suivinutri.repas.PortionSource
 import io.github.dash52000.suivinutri.repas.ServicesRepas
@@ -95,6 +98,7 @@ internal fun CartePhrasesLues() {
     if (liste.isEmpty() && erreur == null && !ServicesRepas.disponible(context)) return
 
     val enAttente = liste.count { (it.lu == null && it.modele == null) || it.aRelire }
+    val iaActive = ServicesRepas.iaActive(context)
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -137,7 +141,7 @@ internal fun CartePhrasesLues() {
                     ouvertCeJour,
                     MaterialTheme.typography.titleSmall,
                 ) { joursReplies = if (ouvertCeJour) joursReplies + cle else joursReplies - cle }
-                if (ouvertCeJour) duJour.forEach { LignePhraseLue(it, lecturEnCours = it.phrase.id in enCours) }
+                if (ouvertCeJour) duJour.forEach { LignePhraseLue(it, lecturEnCours = it.phrase.id in enCours, iaActive = iaActive) }
             }
             if (liste.isNotEmpty()) {
                 Text(
@@ -148,8 +152,15 @@ internal fun CartePhrasesLues() {
                 )
             }
             if (enAttente > 0) {
-                OutlinedButton(onClick = { ServicesRepas.traiterEnAttente(context) }) {
+                OutlinedButton(enabled = iaActive, onClick = { ServicesRepas.traiterEnAttente(context) }) {
                     Text("Lire les $enAttente phrase${if (enAttente > 1) "s" else ""} en attente ou à relire")
+                }
+                if (!iaActive) {
+                    Text(
+                        "L'IA est coupée (Réglages) : rien n'est envoyé, tes phrases sont gardées et seront lues à la réactivation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -172,7 +183,8 @@ private fun EnTeteRepliable(titre: String, ouvert: Boolean, style: TextStyle, on
 }
 
 @Composable
-private fun LignePhraseLue(ligne: LignePhrase, lecturEnCours: Boolean) {
+private fun LignePhraseLue(ligne: LignePhrase, lecturEnCours: Boolean, iaActive: Boolean) {
+    val context = LocalContext.current
     val lu = ligne.lu
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -182,11 +194,13 @@ private fun LignePhraseLue(ligne: LignePhrase, lecturEnCours: Boolean) {
         val manquants = lu?.nonReconnus?.size ?: 0
         val partiel = if (manquants > 0) " · partiel : $manquants aliment${if (manquants > 1) "s" else ""} non reconnu${if (manquants > 1) "s" else ""}, compté${if (manquants > 1) "s" else ""} 0" else ""
         val relire = if (ligne.aRelire) " · lue avec l'ancien prompt, sera relue" else ""
+        val corrigee = if (lu?.corrigee == true) " · corrigée" else ""
         val etat = when {
-            lu != null && lu.kcal != null -> texteKcal(lu.kcal, lu.sigma) + " · lue par ${ligne.modele ?: "?"}" + partiel + relire
+            lu != null && lu.kcal != null -> texteKcal(lu.kcal, lu.sigma) + corrigee + " · lue par ${ligne.modele ?: "?"}" + partiel + relire
             lu != null -> "Lue par ${ligne.modele ?: "?"}, mais aucun aliment reconnu : rien n'est compté$relire"
             lecturEnCours -> "Lecture en cours…"
             ligne.modele != null -> "Lue par ${ligne.modele}, mais la réponse est illisible"
+            !iaActive -> "Pas lue : l'IA est coupée (Réglages), elle sera lue à la réactivation : rien n'est compté"
             else -> "Pas encore lue (hors ligne, clé refusée ou appli fermée) : rien n'est compté"
         }
         Text(
@@ -201,11 +215,27 @@ private fun LignePhraseLue(ligne: LignePhrase, lecturEnCours: Boolean) {
         if (lu != null) {
             lu.aliments.forEach { a ->
                 val suite = a.kcal?.let { "${nombre(it, 0)} kcal" } ?: "non reconnu"
-                Text(
-                    "• ${a.nom} · ${nombre(a.grammes, 0)} g (${libellePortion(a.portionSource)}) · $suite" + if (a.rab) " · rab" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                // v1.20 : relecture après coup. « − » = j'en ai mangé moins (−15 %), « + » = plus (+15 %) ; la lecture brute reste gardée.
+                val delta = ligne.phrase.corrections[Corrections.cle(a.nom)] ?: 0
+                val brut = if (delta != 0) " · corrigée ${Corrections.libelle(delta)}, lue ${nombre(a.grammes / Corrections.facteur(delta), 0)} g" else ""
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+                    Text(
+                        "• ${a.nom} · ${nombre(a.grammes, 0)} g (${libellePortion(a.portionSource)}) · $suite" + (if (a.rab) " · rab" else "") + brut,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    listOf(-1 to "−", 0 to "=", 1 to "+").forEach { (d, texte) ->
+                        FilterChip(
+                            selected = delta == d,
+                            onClick = {
+                                ServicesRepas.corriger(context, ligne.phrase.id, a.nom, d)
+                                Usage.log(context, "correction_tap", "valeur=${Corrections.libelle(d)}")
+                            },
+                            label = { Text(texte) },
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
             }
             lu.boissons.forEach { b ->
                 val volume = b.millilitres?.let { "${nombre(it, 0)} ml" } ?: (b.format ?: "volume usuel")
