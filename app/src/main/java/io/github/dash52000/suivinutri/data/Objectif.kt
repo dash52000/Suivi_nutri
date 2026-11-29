@@ -24,7 +24,29 @@ class Objectif(context: Context) {
         decisionsBudget = decisionsDepuisJson(JSONObject(prefs.getString(DECISIONS, "{}") ?: "{}")),
         propositionsLevier = propositionsDepuisJson(JSONObject(prefs.getString(PROPOSITIONS, "{}") ?: "{}")),
         portions = portionsDepuisJson(JSONObject(prefs.getString(PORTIONS, "{}") ?: "{}")),
+        poidsCible = prefs.getString(POIDS_CIBLE, null)?.toDoubleOrNull(),
+        referenceKg = prefs.getString(REFERENCE, null)?.toDoubleOrNull(),
+        jalons = jalonsDepuisJson(JSONObject(prefs.getString(JALONS, "{}") ?: "{}")),
     )
+
+    /** Poids cible en kg ; null ou valeur hors de 30 à 300 efface (champ vide = rien ne change). */
+    fun reglerPoidsCible(kg: Double?) {
+        val e = prefs.edit()
+        if (kg == null || kg < 30.0 || kg > 300.0) e.remove(POIDS_CIBLE) else e.putString(POIDS_CIBLE, kg.toString())
+        e.apply()
+    }
+
+    /** Fixe la tendance de départ (référence des jalons) si elle ne l'est pas encore ; une fois fixée, elle ne bouge plus. */
+    fun fixerReference(kg: Double) {
+        if (!prefs.contains(REFERENCE)) prefs.edit().putString(REFERENCE, kg.toString()).apply()
+    }
+
+    /** Enregistre les jalons constatés ; un jalon déjà noté n'est jamais remplacé (le premier passage reste). */
+    fun noterJalons(nouveaux: Collection<JalonFranchi>) {
+        val e = etat()
+        val tous = nouveaux.associateBy { it.numero } + e.jalons
+        if (tous.size != e.jalons.size) prefs.edit().putString(JALONS, jalonsVersJson(tous).toString()).apply()
+    }
 
     /**
      * [semaine] : dimanche qui ouvre la semaine. [libelle] null : retire le levier de la semaine. [proposes] : les
@@ -73,7 +95,8 @@ class Objectif(context: Context) {
 
     /** Repart de [date] : les semaines d'avant ne comptent plus dans le budget. Leviers et plans sont gardés. */
     fun repartir(date: LocalDate) {
-        prefs.edit().putString(DEBUT, date.toString()).apply()
+        // v1.19 : un nouveau départ efface la référence et les jalons de l'ancien ; le poids cible reste.
+        prefs.edit().putString(DEBUT, date.toString()).remove(REFERENCE).remove(JALONS).apply()
     }
 
     /** Budget de la semaine en cours, calculé par l'onglet Cap ; sert au texte du signal (qui ne lit pas le poids). */
@@ -104,6 +127,9 @@ class Objectif(context: Context) {
             .put("decisions_budget", decisionsVersJson(e.decisionsBudget))
             .put("propositions_levier", propositionsVersJson(e.propositionsLevier))
             .put("portions", portionsVersJson(e.portions))
+            .put("poids_cible", e.poidsCible ?: JSONObject.NULL)
+            .put("reference_kg", e.referenceKg ?: JSONObject.NULL)
+            .put("jalons", jalonsVersJson(e.jalons))
     }
 
     /** Restaure une sauvegarde : leviers et plans fusionnés, la sauvegarde l'emporte pour un même jour. */
@@ -120,6 +146,15 @@ class Objectif(context: Context) {
             .putString(DECISIONS, decisionsVersJson(decisions).toString())
             .putString(PROPOSITIONS, propositionsVersJson(propositions).toString())
         json.optJSONObject("portions")?.let { edit.putString(PORTIONS, it.toString()) }
+        // v1.19 : absents d'une sauvegarde plus ancienne. Le poids cible vide de la sauvegarde ne défait pas celui du téléphone ;
+        // la référence et les premiers passages déjà notés ici l'emportent sur ceux de la sauvegarde.
+        if (json.has("poids_cible") && !json.isNull("poids_cible") && !prefs.contains(POIDS_CIBLE)) {
+            json.getDouble("poids_cible").takeIf { it in 30.0..300.0 }?.let { edit.putString(POIDS_CIBLE, it.toString()) }
+        }
+        if (json.has("reference_kg") && !json.isNull("reference_kg") && !prefs.contains(REFERENCE)) {
+            edit.putString(REFERENCE, json.getDouble("reference_kg").toString())
+        }
+        json.optJSONObject("jalons")?.let { edit.putString(JALONS, jalonsVersJson(jalonsDepuisJson(it) + e.jalons).toString()) }
         json.optString("debut", "").takeIf { it.isNotEmpty() }?.let { edit.putString(DEBUT, it) }
         if (json.has("budget_initial")) edit.putInt(BUDGET, json.getInt("budget_initial"))
         if (json.has("signal_actif")) edit.putBoolean(SIGNAL, json.getBoolean("signal_actif"))
@@ -199,6 +234,21 @@ class Objectif(context: Context) {
             }.getOrNull()
         }.toMap()
 
+    private fun jalonsVersJson(j: Map<Int, JalonFranchi>): JSONObject {
+        val o = JSONObject()
+        j.toSortedMap().forEach { (k, v) -> o.put(k.toString(), JSONObject().put("date", v.date.toString()).put("semaine", v.semaine.toString())) }
+        return o
+    }
+
+    private fun jalonsDepuisJson(o: JSONObject): Map<Int, JalonFranchi> =
+        o.keys().asSequence().mapNotNull { k ->
+            runCatching {
+                val v = o.getJSONObject(k)
+                val n = k.toInt()
+                n to JalonFranchi(n, LocalDate.parse(v.getString("date")), LocalDate.parse(v.getString("semaine")))
+            }.getOrNull()
+        }.toMap()
+
     private fun portionsVersJson(p: Portions): JSONObject =
         JSONObject().put("whey", p.whey).put("oeuf", p.oeuf).put("viande", p.viande)
 
@@ -218,5 +268,8 @@ class Objectif(context: Context) {
         private const val DECISIONS = "decisions_budget"
         private const val PROPOSITIONS = "propositions_levier"
         private const val PORTIONS = "portions"
+        private const val POIDS_CIBLE = "poids_cible"
+        private const val REFERENCE = "reference_kg"
+        private const val JALONS = "jalons"
     }
 }

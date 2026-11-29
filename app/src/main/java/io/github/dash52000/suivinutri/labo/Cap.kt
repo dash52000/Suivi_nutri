@@ -81,6 +81,11 @@ data class SemaineCap(
     /** Protéines estimées en g/j, moyenne des jours renseignés (v1.11). */
     val proteines: Double? = null,
     val joursProteines: Int = 0,
+    /**
+     * v1.19 : tendance du poids à chacun des 8 matins du dimanche d'ouverture au dimanche de clôture, lue avec ce qu'on
+     * savait à la clôture (donc figée), pour constater les jalons ; vide pour la semaine en cours. null = jour hors lissage.
+     */
+    val niveaux: List<Double?> = emptyList(),
 ) {
     val effort: Intervalle? get() = mesure?.effort
     val pente: Intervalle? get() = mesure?.pente
@@ -124,6 +129,8 @@ data class ResultatCap(
     /** Médiane des pas hors sport sur les 8 semaines avant le départ, et cible = base + 2 000 (v1.10). */
     val basePas: Double? = null,
     val ciblePas: Double? = null,
+    /** v1.19 : tendance le jour du départ de l'objectif (référence des jalons) ; null si le lissage ne remonte pas jusque-là. */
+    val niveauAuDebut: Double? = null,
 ) {
     val semaineEnCours: SemaineCap get() = semaines.last()
     val semainesFinies: List<SemaineCap> get() = semaines.filter { !it.enCours }
@@ -472,6 +479,7 @@ object Cap {
             val joursFenetre = ChronoUnit.DAYS.between(debutFenetre, fin).toInt()
             val m = if (l != null && (!enCours || nb >= JOURS_PROVISOIRE)) mesure(l, semaineDepart, debutFenetre, joursFenetre) else null
             val nbPesees = pesees(l, s, nb)
+            val niveaux = if (enCours || l == null) emptyList() else (0L..7L).map { k -> l.index(s.plusDays(k))?.let { l.niveau(it) } }
 
             val dates = (0L..6L).map { s.plusDays(it) }.filter { !it.isAfter(aujourdHui) }
             val bieres = dates.mapNotNull { bieresEq33(entrees[it]) }
@@ -507,6 +515,7 @@ object Cap {
                 joursCiblePas = joursCible,
                 proteines = if (proteines.isEmpty()) null else proteines.average(),
                 joursProteines = proteines.size,
+                niveaux = niveaux,
             )
             s = s.plusWeeks(1)
         }
@@ -532,6 +541,7 @@ object Cap {
             })),
             basePas = base,
             ciblePas = cible,
+            niveauAuDebut = lis?.index(etat.debut)?.let { lis.niveau(it) },
         )
     }
 }

@@ -62,6 +62,13 @@ data class Portions(val whey: Double = 25.0, val oeuf: Double = 6.0, val viande:
 /** Réponse à une proposition de budget du bilan du dimanche (v1.12) : −1 ou +1, acceptée ou non. */
 data class DecisionBudget(val ecart: Int, val acceptee: Boolean)
 
+/**
+ * Un jalon de 1 kg franchi par la tendance (v1.19). [numero] : kg sous la référence (1, 2, 3…). [date] : premier jour où
+ * la tendance, lue avec ce qu'on savait à la clôture, passe sous le jalon. [semaine] : dimanche de la clôture qui l'a
+ * constaté ; figé à ce bilan : si la tendance remonte ensuite, le premier passage reste.
+ */
+data class JalonFranchi(val numero: Int, val date: LocalDate, val semaine: LocalDate)
+
 /** Tout ce que l'utilisateur a réglé ou choisi pour l'objectif de perte (v1.9). */
 data class EtatObjectif(
     /** Date de départ ; les semaines comptent à partir du dimanche de cette date (v1.11). */
@@ -82,6 +89,12 @@ data class EtatObjectif(
     /** Leviers proposés quand le levier de la semaine a été choisi : servent de témoins (v1.12). */
     val propositionsLevier: Map<LocalDate, List<String>> = emptyMap(),
     val portions: Portions = Portions(),
+    /** Poids cible facultatif en kg (v1.19) : vide par défaut, rien ne change sans lui. */
+    val poidsCible: Double? = null,
+    /** Tendance du poids au départ de l'objectif, fixée une fois : référence des jalons de 1 kg (v1.19). */
+    val referenceKg: Double? = null,
+    /** Jalons déjà constatés, par numéro (v1.19). */
+    val jalons: Map<Int, JalonFranchi> = emptyMap(),
 ) {
     /** Budget en vigueur la semaine qui commence le dimanche [semaine] : départ + propositions acceptées, entre 0 et le départ. */
     fun budget(semaine: LocalDate): Int =

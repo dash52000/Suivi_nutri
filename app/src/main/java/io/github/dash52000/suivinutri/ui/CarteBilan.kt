@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import io.github.dash52000.suivinutri.data.EntreeJour
 import io.github.dash52000.suivinutri.data.EtatObjectif
 import io.github.dash52000.suivinutri.labo.BilanDimanche
 import io.github.dash52000.suivinutri.labo.Cap
+import io.github.dash52000.suivinutri.labo.GabaritsBilan
 import io.github.dash52000.suivinutri.labo.JourLabo
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.ResultatBilan
@@ -100,7 +102,10 @@ internal fun SectionBilan(
                 } ?: CircularProgressIndicator()
                 return@Column
             }
-            ContenuBilan(b, etat, modifiable = b.dimanche == courant, onDecisionBudget, onChoisirLevier)
+            // key : les « Détails » ouverts d'un bilan ne passent pas au bilan d'à côté.
+            key(b.dimanche) {
+                ContenuBilan(b, etat, modifiable = b.dimanche == courant, onDecisionBudget, onChoisirLevier)
+            }
             if (repas != null && b.dimanche == courant) {
                 HorizontalDivider()
                 CarteApportBilan(repas)
@@ -109,11 +114,41 @@ internal fun SectionBilan(
     }
 }
 
+/**
+ * Un bloc du bilan (v1.19) : son titre, sa phrase en clair, puis les chiffres derrière « Détails ». Le dernier bloc, qui
+ * porte les choix de la semaine, reste ouvert ([toujoursOuvert]).
+ */
 @Composable
-private fun Bloc(titre: String, contenu: @Composable () -> Unit) {
+private fun Bloc(
+    titre: String,
+    phrase: String,
+    toujoursOuvert: Boolean = false,
+    sousPhrase: @Composable () -> Unit = {},
+    details: @Composable () -> Unit,
+) {
+    var ouvert by remember { mutableStateOf(false) }
     HorizontalDivider()
     Text(titre, style = MaterialTheme.typography.titleSmall)
-    contenu()
+    Ligne(phrase)
+    sousPhrase()
+    if (toujoursOuvert || ouvert) details()
+    if (!toujoursOuvert) {
+        TextButton(onClick = { ouvert = !ouvert }) { Text(if (ouvert) "Masquer les détails" else "Détails") }
+    }
+}
+
+/** Le « ? » des mots du bilan : tendance, effort, couloir, rodage. */
+@Composable
+private fun AideMots() {
+    var ouvert by remember { mutableStateOf(false) }
+    TextButton(onClick = { ouvert = !ouvert }) { Text(if (ouvert) "Mots : masquer" else "Les mots ?") }
+    if (ouvert) {
+        Texte(
+            "Tendance : ton poids lissé, corrigé de l'eau. Effort : de combien tu manges moins (ou bouges plus) qu'à ton " +
+                "équilibre de départ, en kcal/j, lu sur la tendance. Couloir : la plage d'effort visée au départ. " +
+                "Rodage : les premières semaines, où la tendance n'a pas encore suivi."
+        )
+    }
 }
 
 @Composable
@@ -137,8 +172,14 @@ private fun ContenuBilan(
     onDecisionBudget: (LocalDate, Int, Boolean) -> Unit,
     onChoisirLevier: (LocalDate, String, List<String>) -> Unit,
 ) {
+    val phrases = GabaritsBilan.toutes(b, decidee = etat.decisionsBudget[b.dimanche] != null)
+
     // 1. Le cap.
-    Bloc("Le cap") {
+    Bloc("Le cap", phrases[0], sousPhrase = {
+        // Un jalon de 1 kg franchi à cette clôture : une ligne factuelle, sans fanfare.
+        b.referenceKg?.let { ref -> b.jalons.forEach { j -> Ligne(GabaritsBilan.jalonFranchi(j, ref)) } }
+        AideMots()
+    }) {
         val s = b.semaine
         if (s == null) {
             Ligne("Pas de semaine finie à lire.")
@@ -168,7 +209,7 @@ private fun ContenuBilan(
     }
 
     // 2. Ta balance cette semaine.
-    Bloc("Ta balance cette semaine") {
+    Bloc("Ta balance cette semaine", phrases[1]) {
         val sortent = b.balance.filter { it.sortDuLot }
         val lues = b.balance.count { it.ecart != null }
         if (lues == 0) Ligne("Pas de pesée retenue cette semaine.")
@@ -182,7 +223,7 @@ private fun ContenuBilan(
     }
 
     // 3. Graisse et maigre sur 4 semaines.
-    Bloc("Graisse et maigre, 4 semaines") {
+    Bloc("Graisse et maigre, 4 semaines", phrases[2]) {
         val g = b.graisse4
         val m = b.maigre4
         if (g == null || m == null) {
@@ -198,7 +239,7 @@ private fun ContenuBilan(
     }
 
     // 4. Protection du muscle.
-    Bloc("Protection du muscle") {
+    Bloc("Protection du muscle", phrases[3]) {
         Ligne("Renfo : ${b.renfos} séance(s) cette semaine.")
         Ligne(
             b.proteinesGkg?.let { "Protéines : ${nombre(it, 1)} g/kg/j sur ${b.joursProteines} jour(s) (laitages et légumineuses non comptés)." }
@@ -212,14 +253,14 @@ private fun ContenuBilan(
 
     // 5. Effort déclaré, puis la cascade dès 4 semaines (v1.15).
     val cascade = b.cascade
-    if (cascade != null) Bloc("D'où vient ta perte") {
+    if (cascade != null) Bloc("D'où vient ta perte", phrases[4]) {
         Ligne(resumeCascade(cascade, "Depuis le départ"))
         lignesCascade(cascade).forEach { Texte(it) }
         Texte(texteNonExplique(cascade))
         if (cascade.manquantes.isNotEmpty()) {
             Texte("Sans assez de données : ${cascade.manquantes.joinToString(", ").lowercase(Locale.FRENCH)}.")
         }
-    } else Bloc("Effort déclaré") {
+    } else Bloc("Effort déclaré", phrases[4]) {
         val d = b.effortDeclare
         if (d == null) {
             Ligne("Pas assez de réponses, ou pas de référence avant le départ.")
@@ -233,7 +274,7 @@ private fun ContenuBilan(
     }
 
     // 6. Ce qu'on a appris.
-    Bloc("Ce qu'on a appris") {
+    Bloc("Ce qu'on a appris", phrases[5]) {
         if (b.appris.isEmpty()) {
             Ligne("Rien de nouveau au niveau « probable » ou « solide » cette semaine. Les pistes sont dans le Labo.")
         }
@@ -248,7 +289,7 @@ private fun ContenuBilan(
     }
 
     // 7. À valider pour la semaine qui vient.
-    Bloc("Pour la semaine qui vient") {
+    Bloc("Pour la semaine qui vient", phrases[6], toujoursOuvert = true) {
         b.bilanLevier?.let { l ->
             Ligne("Levier de la semaine écoulée : ${l.libelle}")
             Texte(

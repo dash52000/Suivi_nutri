@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -630,6 +632,26 @@ private fun SectionObjectif(objectif: Objectif) {
                 },
             )
         }
+        // v1.19 : poids cible facultatif. Vide = rien ne change ; renseigné = la distance en kg sous le graphique du Cap.
+        var cibleTexte by remember { mutableStateOf(etat.poidsCible?.let { nombre(it, 1).replace(" ", "") } ?: "") }
+        OutlinedTextField(
+            value = cibleTexte,
+            onValueChange = { t ->
+                cibleTexte = t
+                val kg = t.replace(',', '.').toDoubleOrNull()
+                if (t.isBlank() || (kg != null && kg in 30.0..300.0)) {
+                    objectif.reglerPoidsCible(kg)
+                    Usage.log(context, "objectif_saisi", "poids_cible=${if (kg == null) "efface" else "renseigne"}")
+                    etat = objectif.etat()
+                }
+            },
+            label = { Text("Poids cible (kg)") },
+            placeholder = { Text("facultatif") },
+            supportingText = { Text("Vide par défaut. Le Cap en tire une distance en kg, jamais une date lointaine.") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text("Protéines par portion (g)", style = MaterialTheme.typography.labelLarge)
         listOf(
             Triple("Whey (une dose)", listOf(20.0, 25.0, 30.0), etat.portions.whey),

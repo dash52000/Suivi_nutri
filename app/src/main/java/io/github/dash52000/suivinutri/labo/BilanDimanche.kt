@@ -2,6 +2,7 @@ package io.github.dash52000.suivinutri.labo
 
 import io.github.dash52000.suivinutri.data.EntreeJour
 import io.github.dash52000.suivinutri.data.EtatObjectif
+import io.github.dash52000.suivinutri.data.JalonFranchi
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -105,6 +106,9 @@ data class ResultatBilan(
     val budget: Int,
     val soirARisque: MomentDerape,
     val bilanPlan: BilanPlan?,
+    /** v1.19 : jalons de 1 kg que la clôture de ce dimanche constate (une ligne factuelle), et leur référence en kg. */
+    val jalons: List<JalonFranchi> = emptyList(),
+    val referenceKg: Double? = null,
 )
 
 /**
@@ -352,6 +356,7 @@ object BilanDimanche {
         val planVendredi = dimanche.minusDays(2)
 
         val ecartDepart = cap.niveauActuel?.let { a -> cap.niveauDepart?.let { a - it } }
+        val referenceJalons = Jalons.reference(cap, etat)
         return ResultatBilan(
             dimanche = dimanche,
             semaine = semaine,
@@ -377,6 +382,8 @@ object BilanDimanche {
             budget = etat.budget(dimanche),
             soirARisque = Cap.momentQuiDerape(entrees, dimanche),
             bilanPlan = etat.plans[planVendredi]?.let { Cap.bilanPlan(it, entrees) },
+            jalons = referenceJalons?.let { r -> Jalons.constates(cap, r).filter { it.semaine == dimanche } }.orEmpty(),
+            referenceKg = referenceJalons,
         )
     }
 }

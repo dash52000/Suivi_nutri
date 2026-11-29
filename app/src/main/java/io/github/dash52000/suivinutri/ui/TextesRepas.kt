@@ -10,15 +10,15 @@ import kotlin.math.roundToLong
 /*
  * Ce que le Labo et le bilan disent des phrases (v1.18 B). Texte pur, sans Compose : testé en local.
  * Les kcal sont une information, jamais un verdict : pas de « trop », pas de « bien », pas de couleur de jugement.
- * Les valeurs sont arrondies à la dizaine : plus précis que la barre à 95 % serait mensonger.
+ * Les valeurs sont arrondies à 50 kcal (v1.19) : plus précis que la barre à 95 % serait mensonger.
  */
 internal object TextesRepas {
 
-    private fun dizaine(x: Double): Double = (x / 10.0).roundToLong() * 10.0 + 0.0
+    private fun cinquantaine(x: Double): Double = (x / 50.0).roundToLong() * 50.0 + 0.0
 
-    fun kcal(x: Double): String = nombre(dizaine(x), 0)
+    fun kcal(x: Double): String = nombre(cinquantaine(x), 0)
 
-    private fun signeKcal(x: Double): String = signe(dizaine(x), 0, "kcal/j")
+    private fun signeKcal(x: Double): String = signe(cinquantaine(x), 0, "kcal/j")
 
     fun moyenne(s: SyntheseRepas): String? = s.moyenne?.let {
         "En moyenne sur ${s.nJoursMoyenne} jours : ${kcal(it.estimation)} kcal/j (entre ${kcal(it.bas)} et ${kcal(it.haut)}, à 95 %)."
@@ -37,14 +37,17 @@ internal object TextesRepas {
             "Un jour seul se lit avec une marge large : la moyenne dit plus."
     }
 
-    /** L'écart entre ce que décrivent les phrases et ce que voit la balance, sans dire laquelle des deux se trompe. */
+    /**
+     * L'écart entre ce que décrivent les phrases et ce que voit la balance, sans dire laquelle des deux se trompe
+     * (v1.19 : phrases, montre ou non-dit, on ne sépare pas).
+     */
     fun ecartGlobal(e: Intervalle): String {
         val bornes = "(entre ${signeKcal(e.bas)} et ${signeKcal(e.haut)})"
         return when {
             e.bas > 0 -> "La balance voit environ ${kcal(e.estimation)} kcal/j de plus que ce que tes phrases décrivent $bornes : " +
-                "portions plus grosses, apports non dits ou phrases un peu légères. Elle ne sait pas dire lequel."
+                "portions plus grosses, apports non dits ou phrases un peu légères. Phrases, montre ou non-dit : on ne les sépare pas."
             e.haut < 0 -> "La balance voit environ ${kcal(abs(e.estimation))} kcal/j de moins que ce que tes phrases décrivent $bornes : " +
-                "portions plus petites que tu ne l'écris, ou phrases un peu généreuses. Elle ne sait pas dire lequel."
+                "portions plus petites que tu ne l'écris, ou phrases un peu généreuses. Phrases, montre ou non-dit : on ne les sépare pas."
             else -> "Tes phrases et la balance s'accordent : écart ${signeKcal(e.estimation)} $bornes, pas distinguable de zéro."
         }
     }

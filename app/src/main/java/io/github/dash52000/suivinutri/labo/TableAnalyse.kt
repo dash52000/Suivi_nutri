@@ -38,6 +38,8 @@ object TableAnalyse {
         "proteines_g",
         // v1.16 : correction de la selle retirée de la pesée (kg ; NA pour une pesée avant la selle ou sans réponse).
         "correction_selle_kg",
+        // v1.19 : numéro du jalon de 1 kg franchi ce jour-là par la tendance (NA les autres jours, et sans objectif).
+        "jalon_franchi",
     )
 
     /** Texte libre (libellé d'un levier) : entre guillemets, guillemets doublés. */
@@ -71,9 +73,11 @@ object TableAnalyse {
 
         val l = lis
         val c = Labo.compartiments(jours, aujourdHui, ecarts, selle)
-        val budgets = objectif?.let { o ->
-            Cap.analyser(jours, lis, o, aujourdHui, emptyList()).semaines.associate { it.debut to it.budget }
-        } ?: emptyMap()
+        val cap = objectif?.let { o -> Cap.analyser(jours, lis, o, aujourdHui, emptyList()) }
+        val budgets = cap?.semaines?.associate { it.debut to it.budget } ?: emptyMap()
+        // Un jalon par date de premier passage ; si deux tombent le même jour, le plus loin.
+        val jalonsParDate = if (cap == null || objectif == null) emptyMap() else
+            Jalons.tous(cap, Jalons.reference(cap, objectif), objectif.jalons).groupBy { it.date }.mapValues { (_, v) -> v.maxOf { it.numero } }
         val lignes = generateSequence(debut) { it.plusDays(1) }
             .takeWhile { !it.isAfter(aujourdHui) }
             .map { d ->
@@ -137,6 +141,7 @@ object TableAnalyse {
                 cellules += j?.pasHorsSport?.toString() ?: "NA"
                 cellules += nombre(Labo.proteinesG(e, objectif?.portions ?: io.github.dash52000.suivinutri.data.Portions()), 0)
                 cellules += nombre(selle[d]?.kg, 3)
+                cellules += jalonsParDate[d]?.toString() ?: "NA"
                 if (repas != null) cellules += repas.cellules(d)
                 cellules.joinToString(",")
             }

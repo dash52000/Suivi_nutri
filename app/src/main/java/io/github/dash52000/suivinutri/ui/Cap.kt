@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.dash52000.suivinutri.data.Configuration
 import io.github.dash52000.suivinutri.data.EntreeJour
+import io.github.dash52000.suivinutri.data.JalonFranchi
 import io.github.dash52000.suivinutri.data.Journal
 import io.github.dash52000.suivinutri.data.Objectif
 import io.github.dash52000.suivinutri.data.PlanWeekEnd
@@ -48,11 +49,14 @@ import io.github.dash52000.suivinutri.health.HealthData
 import io.github.dash52000.suivinutri.labo.BilanPlan
 import io.github.dash52000.suivinutri.labo.Cap
 import io.github.dash52000.suivinutri.labo.Hall
+import io.github.dash52000.suivinutri.labo.Jalons
 import io.github.dash52000.suivinutri.labo.JourLabo
 import io.github.dash52000.suivinutri.labo.Kalman
 import io.github.dash52000.suivinutri.labo.SyntheseRepas
 import io.github.dash52000.suivinutri.labo.Labo
 import io.github.dash52000.suivinutri.labo.PointPoids
+import io.github.dash52000.suivinutri.labo.Projection
+import io.github.dash52000.suivinutri.labo.ResultatProjection
 import io.github.dash52000.suivinutri.labo.ResultatCap
 import io.github.dash52000.suivinutri.labo.SemaineCap
 import io.github.dash52000.suivinutri.labo.Stats
@@ -118,19 +122,53 @@ fun EcranCap(
     // Calcul du Cap hors du fil principal (v1.13) : une tendance figée par semaine finie. Pendant un recalcul
     // (levier choisi, budget validé), le résultat précédent reste affiché.
     var resultatCap by remember { mutableStateOf<ResultatCap?>(null) }
+    var projection by remember { mutableStateOf<ResultatProjection?>(null) }
     var erreurCap by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(d, etat) {
         if (d == null) {
             resultatCap = null
+            projection = null
             return@LaunchedEffect
         }
         val e = etat
         val r = withContext(Dispatchers.Default) {
-            runCatching { Cap.analyser(d.jours, d.lissage, e, aujourdHui, reflexes) }
+            runCatching {
+                val res = Cap.analyser(d.jours, d.lissage, e, aujourdHui, reflexes)
+                // La projection ne doit jamais coûter le Cap : une erreur de projection la laisse simplement absente.
+                res to runCatching { Projection.calculer(d.jours, d.lissage, res, e, aujourdHui) }.getOrNull()
+            }
         }
-        r.onSuccess { resultatCap = it; erreurCap = null }.onFailure { ex ->
+        r.onSuccess { (res, proj) ->
+            resultatCap = res
+            projection = proj
+            erreurCap = null
+            // v1.19 : la référence des jalons est fixée une fois ; chaque jalon est noté à son premier passage.
+            val ref = Jalons.reference(res, e)
+            if (ref != null && (e.referenceKg != null || res.niveauAuDebut != null)) {
+                var change = false
+                if (e.referenceKg == null) {
+                    objectif.fixerReference(ref)
+                    change = true
+                }
+                val nouveaux = Jalons.nouveaux(res, ref, e.jalons)
+                if (nouveaux.isNotEmpty()) {
+                    objectif.noterJalons(nouveaux)
+                    nouveaux.forEach { Usage.log(context, "jalon_franchi", "numero=${it.numero};date=${it.date}") }
+                    change = true
+                }
+                if (change) etat = objectif.etat()
+            }
+        }.onFailure { ex ->
             erreurCap = ex.message ?: ex.javaClass.simpleName
             Usage.log(context, "cap_erreur", erreurCap!!)
+        }
+    }
+    LaunchedEffect(projection?.cone != null, projection?.motif) {
+        val p = projection ?: return@LaunchedEffect
+        if (p.cone == null) Usage.log(context, "cone_absent", "motif=${p.motif?.take(48) ?: ""}")
+        else {
+            Usage.log(context, "cone_affiche", "horizon=${Projection.HORIZON_JOURS}")
+            if (p.jalon?.dates?.dicible == false) Usage.log(context, "cone_trop_loin", "jalon=${p.jalon?.numero}")
         }
     }
     LaunchedEffect(resultatCap?.budgetCourant) {
@@ -176,6 +214,16 @@ fun EcranCap(
             )
         }
 
+        CarteCap(
+            r = resultat,
+            poids = d.poids,
+            p = projection,
+            jalons = Jalons.tous(resultat, Jalons.reference(resultat, etat), etat.jalons),
+            reference = Jalons.reference(resultat, etat),
+            etat = etat,
+            onPeriode = { semaines -> Usage.log(context, "periode_graphique", "semaines=$semaines") },
+        )
+
         SectionBilan(
             repas = d.repas,
             jours = d.jours,
@@ -197,8 +245,6 @@ fun EcranCap(
                 etat = objectif.etat()
             },
         )
-
-        CarteCap(resultat, d.poids)
 
         CarteSemaine(
             s = resultat.semaineEnCours,
@@ -312,17 +358,61 @@ private fun texteLevier(s: SemaineCap): String? {
 }
 
 @Composable
-private fun CarteCap(r: ResultatCap, poids: List<PointPoids>) {
+private fun CarteCap(
+    r: ResultatCap,
+    poids: List<PointPoids>,
+    p: ResultatProjection?,
+    jalons: List<JalonFranchi>,
+    reference: Double?,
+    etat: io.github.dash52000.suivinutri.data.EtatObjectif,
+    onPeriode: (Int) -> Unit,
+) {
+    var semaines by remember { mutableIntStateOf(12) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Le cap", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(4, 12).forEach { n ->
+                    FilterChip(
+                        selected = semaines == n,
+                        onClick = { semaines = n; onPeriode(n) },
+                        label = { Text("$n semaines") },
+                    )
+                }
+            }
+            GrapheCap(r, poids, p, jalons, reference, etat.poidsCible, semaines)
+
+            // Trois chiffres, avec leur fourchette : la tendance, l'effort des 2 dernières semaines, le levier.
+            val (tendance, fTendance) = TextesProjection.tendance(p?.niveau ?: r.niveauActuel, p?.se)
+            val (effort, fEffort) = TextesProjection.effort(p?.effort ?: r.semaineEnCours.effort)
+            val s = r.semaineEnCours
+            val a = s.adherence
+            val levier = s.levier?.let { l -> if (a == null) "pas encore de réponse" else "tenu ${nombreCourt(a.tenus)} sur ${a.repondus}" }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chiffre("Tendance", tendance, fTendance, Modifier.weight(1f))
+                Chiffre("Effort", effort, fEffort, Modifier.weight(1f))
+                Chiffre("Levier", levier ?: "—", s.levier ?: "aucun choisi", Modifier.weight(1f))
+            }
+
             Text(
-                "Couloir d'effort ${nombre(r.effortBas, 0)} à ${nombre(r.effortHaut, 0)} kcal/j, depuis le dimanche " +
-                    "${r.semaineDepart.format(formatCourt)}. La bande montre le poids attendu à cet effort : elle " +
-                    "s'aplatit avec le temps, c'est normal.",
+                if (p == null) "Pas de projection : le calcul n'a pas pu se faire." else TextesProjection.cone(p),
                 style = MaterialTheme.typography.bodySmall,
             )
-            GrapheCap(r, poids)
+            p?.let { TextesProjection.jalon(it) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            p?.let { TextesProjection.objectif(it) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (reference != null) {
+                Texte(
+                    "Jalons : un par kilo sous ta tendance du départ (${nombre(reference, 1)} kg), repères sur le graphique ; " +
+                        "ceux déjà franchis sont marqués d'un point. Traits fins = jalons, ligne pleine = poids cible."
+                )
+            }
+
+            Text(
+                "Couloir d'effort ${nombre(r.effortBas, 0)} à ${nombre(r.effortHaut, 0)} kcal/j, depuis le dimanche " +
+                    "${r.semaineDepart.format(formatCourt)}. La bande colorée montre le poids attendu à cet effort : elle " +
+                    "s'aplatit avec le temps, c'est normal. Le cône pointillé est la projection à 80 %.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             r.basePas?.let { b ->
                 Text(
                     "Pas hors sport : base ${nombre(b, 0)} par jour (8 semaines avant le départ), cible " +
@@ -331,42 +421,66 @@ private fun CarteCap(r: ResultatCap, poids: List<PointPoids>) {
                 )
             }
             val e = r.effortDepuisDebut
-            val p = r.penteDepuisDebut
+            val pe = r.penteDepuisDebut
             Text(
-                if (e == null || p == null) "Depuis le départ : au bout d'une semaine."
+                if (e == null || pe == null) "Depuis le départ : au bout d'une semaine."
                 else "Depuis le départ : effort ${signe(e.estimation, 0, "kcal/j")} " +
-                    "(${ic(e, 0, "kcal/j").removePrefix("IC 95 % : ")}), pente ${signe(p.estimation, 2, "kg/sem.")}" +
-                    (r.niveauActuel?.let { a -> r.niveauDepart?.let { d -> ", tendance ${signe(a - d, 1, "kg")}" } } ?: "") + ".",
+                    "(${ic(e, 0, "kcal/j").removePrefix("IC 95 % : ")}), pente ${signe(pe.estimation, 2, "kg/sem.")}" +
+                    (r.niveauActuel?.let { a2 -> r.niveauDepart?.let { d -> ", tendance ${signe(a2 - d, 1, "kg")}" } } ?: "") + ".",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
 }
 
+@Composable
+private fun Chiffre(titre: String, valeur: String, fourchette: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(titre, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(valeur, style = MaterialTheme.typography.titleSmall)
+        if (fourchette.isNotEmpty()) {
+            Text(fourchette, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 /**
- * Tendance depuis 2 semaines avant le départ, et la bande de poids attendue par le modèle de Hall pour un effort
- * constant aux deux bords du couloir, à partir du niveau du départ.
+ * Tendance sur [semaines] semaines, la bande de poids attendue par le modèle de Hall pour un effort constant aux deux
+ * bords du couloir, et, à droite d'aujourd'hui, le cône de projection à 80 % (v1.19) avec son centre en pointillé.
+ * Traits fins : jalons de 1 kg sous la référence ; points : jalons franchis ; ligne pleine : poids cible, s'il tient dans
+ * l'échelle.
  */
 @Composable
-private fun GrapheCap(r: ResultatCap, poids: List<PointPoids>) {
-    val points = poids.filter { !it.date.isBefore(r.semaineDepart.minusDays(14)) }
+private fun GrapheCap(
+    r: ResultatCap,
+    poids: List<PointPoids>,
+    projection: ResultatProjection?,
+    jalons: List<JalonFranchi>,
+    reference: Double?,
+    cible: Double?,
+    semaines: Int,
+) {
+    val dernier = poids.lastOrNull()?.date
+    val points = if (dernier == null) emptyList() else poids.filter { !it.date.isBefore(dernier.minusWeeks(semaines.toLong())) }
     val depart = r.niveauDepart
     if (points.size < 2 || depart == null) {
         Texte("Le graphe apparaîtra avec quelques pesées.")
         return
     }
+    val cone = projection?.cone
     val debut = points.first().date
-    val fin = maxOf(points.last().date, r.semaineDepart.plusDays(28))
+    val fin = cone?.date(Projection.HORIZON_JOURS) ?: maxOf(points.last().date, r.semaineDepart.plusDays(28))
     val joursBande = (0..ChronoUnit.DAYS.between(r.semaineDepart, fin).toInt())
     val bas = joursBande.map { depart + Hall.variation(r.effortBas, it.toDouble()) }
     val haut = joursBande.map { depart + Hall.variation(r.effortHaut, it.toDouble()) }
     val valeurs = points.flatMap { listOf(it.tendance + Stats.Z975 * it.seTendance, it.tendance - Stats.Z975 * it.seTendance) } +
-        listOf(depart, bas.last(), haut.last())
+        listOf(depart, bas.last(), haut.last()) + (cone?.let { it.bas + it.haut } ?: emptyList())
     val min = valeurs.min() - 0.3
     val max = valeurs.max() + 0.3
     val etendue = maxOf(1L, ChronoUnit.DAYS.between(debut, fin)).toFloat()
     val couleurTendance = MaterialTheme.colorScheme.primary
     val couleurCouloir = MaterialTheme.colorScheme.secondary
+    val couleurRepere = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("${nombre(max, 1)} kg", style = MaterialTheme.typography.labelSmall)
@@ -375,11 +489,26 @@ private fun GrapheCap(r: ResultatCap, poids: List<PointPoids>) {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(160.dp)
+            .height(180.dp)
             .clipToBounds(),
     ) {
         fun x(d: LocalDate) = size.width * ChronoUnit.DAYS.between(debut, d) / etendue
         fun y(v: Double) = (size.height * (max - v) / (max - min)).toFloat()
+
+        // Jalons de 1 kg sous la référence : traits fins, uniquement ceux qui tiennent dans l'échelle.
+        if (reference != null) {
+            var k = 1
+            while (reference - k >= min && k < 200) {
+                val niveau = reference - k
+                if (niveau <= max) {
+                    drawLine(couleurRepere.copy(alpha = 0.25f), Offset(0f, y(niveau)), Offset(size.width, y(niveau)), strokeWidth = 1.dp.toPx())
+                }
+                k++
+            }
+        }
+        if (cible != null && cible in min..max) {
+            drawLine(couleurRepere.copy(alpha = 0.8f), Offset(0f, y(cible)), Offset(size.width, y(cible)), strokeWidth = 1.5.dp.toPx())
+        }
 
         val couloir = Path().apply {
             joursBande.forEach { k ->
@@ -404,11 +533,41 @@ private fun GrapheCap(r: ResultatCap, poids: List<PointPoids>) {
         bande.close()
         drawPath(bande, couleurTendance.copy(alpha = 0.15f))
 
+        // Le cône à 80 % : de la tendance d'aujourd'hui à 8 semaines.
+        if (cone != null) {
+            val enveloppe = Path()
+            (0..Projection.HORIZON_JOURS).forEach { h ->
+                val px = x(cone.date(h))
+                if (h == 0) enveloppe.moveTo(px, y(cone.haut[h])) else enveloppe.lineTo(px, y(cone.haut[h]))
+            }
+            (Projection.HORIZON_JOURS downTo 0).forEach { h -> enveloppe.lineTo(x(cone.date(h)), y(cone.bas[h])) }
+            enveloppe.close()
+            drawPath(enveloppe, couleurTendance.copy(alpha = 0.12f))
+            val centre = Path()
+            (0..Projection.HORIZON_JOURS).forEach { h ->
+                val px = x(cone.date(h))
+                if (h == 0) centre.moveTo(px, y(cone.centre[h])) else centre.lineTo(px, y(cone.centre[h]))
+            }
+            drawPath(
+                centre, couleurTendance.copy(alpha = 0.8f),
+                style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))),
+            )
+        }
+
         val chemin = Path()
         points.forEachIndexed { i, p ->
             if (i == 0) chemin.moveTo(x(p.date), y(p.tendance)) else chemin.lineTo(x(p.date), y(p.tendance))
         }
         drawPath(chemin, couleurTendance, style = Stroke(width = 2.5.dp.toPx()))
+
+        // Jalons franchis : un point à la date du premier passage.
+        if (reference != null) {
+            jalons.forEach { j ->
+                if (!j.date.isBefore(debut) && !j.date.isAfter(fin)) {
+                    drawCircle(couleurTendance, radius = 4.dp.toPx(), center = Offset(x(j.date), y(reference - j.numero)))
+                }
+            }
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("${nombre(min, 1)} kg · ${debut.format(formatCourt)}", style = MaterialTheme.typography.labelSmall)
