@@ -115,7 +115,17 @@ class Chaine(
     /** En dessous de ce temps restant, un essai n'a aucune chance d'aboutir : le budget est considéré épuisé. */
     val restantMinMs: Long = 1_000
 
-    fun lire(texte: String, moment: String, maillons: List<Maillon>): ResultatChaine {
+    /**
+     * Lit une phrase. [consigne] et [message] valent par défaut la lecture d'une phrase ; la deuxième passe (décomposition
+     * d'un plat, [Schema.PROMPT_DECOMPOSITION]) passe les siens, avec le même schéma de sortie et la même validation.
+     */
+    fun lire(
+        texte: String,
+        moment: String,
+        maillons: List<Maillon>,
+        consigne: String = Schema.PROMPT,
+        message: String = Schema.message(texte, moment),
+    ): ResultatChaine {
         val tentatives = mutableListOf<Tentative>()
         val echeance = horloge() + budgetMs
         val fournisseursSautes = mutableSetOf<Fournisseur>()
@@ -139,7 +149,7 @@ class Chaine(
                     return ResultatChaine.Echouee(RaisonEchec.BUDGET_EPUISE, tentatives)
                 }
                 auMoinsUnAppel = true
-                val (t, reussite) = essayer(maillon, essai, cle, texte, moment, restant)
+                val (t, reussite) = essayer(maillon, essai, cle, texte, moment, restant, consigne, message)
                 tentatives += t
                 if (reussite != null) {
                     return ResultatChaine.Reussie(
@@ -192,12 +202,14 @@ class Chaine(
         texte: String,
         moment: String,
         restantMs: Long,
+        consigne: String = Schema.PROMPT,
+        message: String = Schema.message(texte, moment),
     ): Pair<Tentative, Triple<ExtractionLue, String, String?>?> {
         val debut = horloge()
         fun trace(issue: Issue, code: Int? = null, detail: String = "") =
             Tentative(maillon, essai, issue, code, horloge() - debut, detail)
 
-        val requete = Fournisseurs.requete(maillon, cle, texte, moment)
+        val requete = Fournisseurs.requete(maillon, cle, texte, moment, consigne, message)
         val reponse = try {
             transport.envoyer(requete, minOf(delaiConnexionMs, restantMs), minOf(delaiReponseMs, restantMs))
         } catch (e: DelaiDepasse) {

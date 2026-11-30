@@ -69,23 +69,34 @@ object Fournisseurs {
 
     fun chaineVersTexte(chaine: List<Maillon>): String = chaine.joinToString("\n") { it.modele }
 
-    fun requete(maillon: Maillon, cle: String, texte: String, moment: String): RequeteHttp = when (maillon.fournisseur) {
-        Fournisseur.GEMINI -> requeteGemini(maillon.modele, cle, texte, moment)
-        Fournisseur.GROQ -> requeteGroq(maillon.modele, cle, texte, moment)
+    /**
+     * [consigne] et [message] : par défaut la lecture d'une phrase ; la deuxième passe (décomposition d'un plat) passe les
+     * siens. Le schéma de sortie est le même dans les deux cas.
+     */
+    fun requete(
+        maillon: Maillon,
+        cle: String,
+        texte: String,
+        moment: String,
+        consigne: String = Schema.PROMPT,
+        message: String = Schema.message(texte, moment),
+    ): RequeteHttp = when (maillon.fournisseur) {
+        Fournisseur.GEMINI -> requeteGemini(maillon.modele, cle, consigne, message)
+        Fournisseur.GROQ -> requeteGroq(maillon.modele, cle, consigne, message)
     }
 
     /** Gemini 2.x et plus anciens : pas de `thinkingLevel`. */
     internal fun geminiAncien(modele: String): Boolean = Regex("^gemini-[12]\\.").containsMatchIn(modele)
 
-    private fun requeteGemini(modele: String, cle: String, texte: String, moment: String): RequeteHttp {
+    private fun requeteGemini(modele: String, cle: String, consigne: String, message: String): RequeteHttp {
         val corps = buildJsonObject {
             putJsonObject("systemInstruction") {
-                putJsonArray("parts") { add(buildJsonObject { put("text", Schema.PROMPT) }) }
+                putJsonArray("parts") { add(buildJsonObject { put("text", consigne) }) }
             }
             putJsonArray("contents") {
                 add(buildJsonObject {
                     put("role", "user")
-                    putJsonArray("parts") { add(buildJsonObject { put("text", Schema.message(texte, moment)) }) }
+                    putJsonArray("parts") { add(buildJsonObject { put("text", message) }) }
                 })
             }
             putJsonObject("generationConfig") {
@@ -108,17 +119,17 @@ object Fournisseurs {
         )
     }
 
-    private fun requeteGroq(modele: String, cle: String, texte: String, moment: String): RequeteHttp {
+    private fun requeteGroq(modele: String, cle: String, consigne: String, message: String): RequeteHttp {
         val corps = buildJsonObject {
             put("model", modele)
             putJsonArray("messages") {
                 add(buildJsonObject {
                     put("role", "system")
-                    put("content", Schema.PROMPT)
+                    put("content", consigne)
                 })
                 add(buildJsonObject {
                     put("role", "user")
-                    put("content", Schema.message(texte, moment))
+                    put("content", message)
                 })
             }
             put("temperature", 0)

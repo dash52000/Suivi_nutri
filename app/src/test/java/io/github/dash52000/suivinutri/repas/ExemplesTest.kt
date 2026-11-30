@@ -10,9 +10,9 @@ import org.junit.Test
 class ExemplesTest {
 
     @Test
-    fun midiApresUnTuppDonneLExempleDesRestes() {
+    fun midiApresUnTuppDonneUnExempleSansLeMotRestes() {
         val c = ContexteSaisie.depuis(mapOf("midi_quoi" to "tupp"))
-        assertEquals("ex. : restes de lasagnes, assiette normale, une pomme", Exemples.pour(Moment.MIDI, c))
+        assertEquals("ex. : lasagnes, assiette normale, une pomme", Exemples.pour(Moment.MIDI, c))
     }
 
     @Test

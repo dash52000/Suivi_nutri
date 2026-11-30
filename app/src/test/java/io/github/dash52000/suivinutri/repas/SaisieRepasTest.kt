@@ -418,20 +418,16 @@ class SaisieRepasTest {
     // ---------- Midi pré-rempli, quantité, vue ----------
 
     @Test
-    fun midiPreRempliAvecLePlatDeLaVeille() {
+    fun midiPreRempliAvecLaPhraseDuSoirDeLaVeilleSansRestes() {
         val soir = PhraseRepas("sv", hier, Moment.SOIR, "lasagnes, tarte", Origine.CHARGEE, false, horloge)
         stock.ajouterPhrase(soir)
-        extraire(soir.id, "tarte" to 120, "lasagnes" to 450)
         val txt = saisie.midiPrerempli(aujourdhui, mapOf("midi_quoi" to "tupp"), mapOf("tupp" to "oui"))
-        assertEquals("Restes de lasagnes, assiette normale", txt)
+        assertEquals("lasagnes, tarte", txt)
     }
 
     @Test
-    fun midiPreRempliSansPhraseDeLaVeilleDitLaVeille() {
-        assertEquals(
-            "Restes de la veille, assiette normale",
-            saisie.midiPrerempli(aujourdhui, mapOf("midi_quoi" to "tupp"), mapOf("tupp" to "oui")),
-        )
+    fun midiNEstPasPreRempliSansPhraseDuSoirDeLaVeille() {
+        assertNull(saisie.midiPrerempli(aujourdhui, mapOf("midi_quoi" to "tupp"), mapOf("tupp" to "oui")))
     }
 
     @Test
@@ -444,11 +440,23 @@ class SaisieRepasTest {
     @Test
     fun laVueDuMidiPorteLePreRempliSeulementSansPhrase() {
         fixerGraine(aujourdhui, Moment.MIDI to true)
+        stock.ajouterPhrase(PhraseRepas("sv", hier, Moment.SOIR, "lasagnes, tarte", Origine.CHARGEE, false, horloge))
         val tupp = mapOf("midi_quoi" to "tupp")
         val veille = mapOf("tupp" to "oui")
-        assertEquals("Restes de la veille, assiette normale", saisie.vue(aujourdhui, Moment.MIDI, tupp, veille).prerempli)
+        assertEquals("lasagnes, tarte", saisie.vue(aujourdhui, Moment.MIDI, tupp, veille).prerempli)
         saisie.enregistrerPhrase(aujourdhui, Moment.MIDI, "salade", tupp)
         assertNull(saisie.vue(aujourdhui, Moment.MIDI, tupp, veille).prerempli)
+    }
+
+    @Test
+    fun leMatinEstPreRempliAvecLaPhraseDuMatinDHierSeulementSansPhrase() {
+        fixerGraine(aujourdhui, Moment.MATIN to true)
+        assertNull(saisie.matinPrerempli(aujourdhui))
+        stock.ajouterPhrase(PhraseRepas("mv", hier, Moment.MATIN, "2 tartines beurre confiture, un café", Origine.TIREE, false, horloge))
+        assertEquals("2 tartines beurre confiture, un café", saisie.matinPrerempli(aujourdhui))
+        assertEquals("2 tartines beurre confiture, un café", saisie.vue(aujourdhui, Moment.MATIN, sansTap, sansTap).prerempli)
+        saisie.enregistrerPhrase(aujourdhui, Moment.MATIN, "croissant", sansTap)
+        assertNull(saisie.vue(aujourdhui, Moment.MATIN, sansTap, sansTap).prerempli)
     }
 
     @Test

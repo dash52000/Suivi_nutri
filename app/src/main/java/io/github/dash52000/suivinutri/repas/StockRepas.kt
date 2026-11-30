@@ -342,6 +342,17 @@ class StockRepas(private val fichier: File) {
                         putJsonArray("erreurs") { e.erreurs.forEach { add(JsonPrimitive(it)) } }
                         putJsonArray("bascules") { e.bascules.forEach { add(JsonPrimitive(it)) } }
                         put("horodatage", e.horodatage.toString())
+                        if (e.decompositions.isNotEmpty()) {
+                            putJsonArray("decompositions") {
+                                e.decompositions.forEach { d ->
+                                    add(buildJsonObject {
+                                        put("nom", d.nom)
+                                        put("grammes", d.grammes)
+                                        put("json_brut", d.jsonBrut)
+                                    })
+                                }
+                            }
+                        }
                     })
                 }
             }
@@ -393,6 +404,13 @@ class StockRepas(private val fichier: File) {
                     erreurs = e.getValue("erreurs").jsonArray.map { it.jsonPrimitive.content },
                     bascules = e.getValue("bascules").jsonArray.map { it.jsonPrimitive.content },
                     horodatage = Instant.parse(e.texte("horodatage")),
+                    decompositions = (e["decompositions"]?.jsonArray ?: emptyList()).map { it.jsonObject }.map { d ->
+                        DecompositionBrute(
+                            nom = d.texte("nom"),
+                            grammes = d.getValue("grammes").jsonPrimitive.double,
+                            jsonBrut = d.texte("json_brut"),
+                        )
+                    },
                 )
             }
             val decisions = (o["facteurs"]?.jsonArray ?: emptyList()).map { it.jsonObject }.map { d ->

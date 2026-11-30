@@ -48,7 +48,7 @@ object LectureRepas {
         val confiance = Confiance.depuisCode(lue.confiance)
         val quantite = phrase.quantite
 
-        val aliments = lue.aliments.map { a ->
+        val aliments = lue.aliments.flatMap { a ->
             var portion = PortionSource.depuisCode(a.portionSource)
             var grammes = a.grammes
             // Le tap ne touche que les lignes « standard » (voir Quantite) ; « normale » ne change rien.
@@ -59,9 +59,13 @@ object LectureRepas {
             // v1.20 : relecture après coup, ± 15 % des grammes lus ; l'extraction brute n'est pas touchée.
             val delta = phrase.corrections[Corrections.cle(a.nom)] ?: 0
             if (delta != 0) grammes *= Corrections.facteur(delta)
-            Estimation.aliment(table, a.nom, grammes, portion, confiance, phrase.origine, a.moment, a.rab, nComparables, ecartDetecte)
+            val ligne = Estimation.aliment(table, a.nom, grammes, portion, confiance, phrase.origine, a.moment, a.rab, nComparables, ecartDetecte)
+            // Deuxième passe (30/11) : un plat sans ligne CIQUAL est remplacé par ses ingrédients, qui repassent par CIQUAL.
+            val ingredients = if (ligne.kcal == null) decomposer(extraction, a, grammes, phrase, confiance, table, nComparables, ecartDetecte) else null
+            ingredients ?: listOf(ligne)
         }
-        val corrigee = lue.aliments.any { (phrase.corrections[Corrections.cle(it.nom)] ?: 0) != 0 }
+        val corrigee = lue.aliments.any { (phrase.corrections[Corrections.cle(it.nom)] ?: 0) != 0 } ||
+            aliments.any { (phrase.corrections[Corrections.cle(it.nom)] ?: 0) != 0 }
         val boissons = lue.boissons.map { b ->
             Estimation.boisson(table, b.nom, b.format, b.degre, confiance, phrase.origine, nComparables, ecartDetecte)
         }
@@ -79,9 +83,34 @@ object LectureRepas {
         )
     }
 
-    /** L'aliment le plus lourd de la phrase (« lasagnes ») : sert au midi pré-rempli « Restes de … ». Null sans aliment. */
-    fun platPrincipal(extraction: Extraction): String? =
-        lueDe(extraction)?.aliments?.maxByOrNull { it.grammes }?.nom?.trim()?.takeIf { it.isNotEmpty() }
+    /**
+     * Les ingrédients d'un plat non reconnu, d'après la décomposition stockée avec l'extraction (même nom de plat), ou null
+     * sans décomposition lisible. Les proportions sont celles du LLM ; la somme est ramenée aux [grammes] du plat (tap de
+     * quantité et correction du plat compris), donc la règle des parts reste valable. Chaque ingrédient repasse par CIQUAL ;
+     * un ingrédient encore inconnu reste « non reconnu » (une seule décomposition, pas de boucle). Marge : portion
+     * « standard » (le LLM a composé le plat de tête). Une correction ± 15 % sur un ingrédient s'applique à lui seul.
+     */
+    private fun decomposer(
+        extraction: Extraction,
+        plat: io.github.dash52000.suivinutri.llm.AlimentLu,
+        grammes: Double,
+        phrase: PhraseRepas,
+        confiance: Confiance,
+        table: TableCiqual,
+        nComparables: Int,
+        ecartDetecte: Boolean,
+    ): List<AlimentExtrait>? {
+        val brute = extraction.decompositions.firstOrNull { Corrections.cle(it.nom) == Corrections.cle(plat.nom) } ?: return null
+        val ingredients = (LectureJson.lire(brute.jsonBrut) as? Lecture.Valide)?.extraction?.aliments ?: return null
+        val somme = ingredients.sumOf { it.grammes }
+        if (ingredients.isEmpty() || somme <= 0.0 || !somme.isFinite()) return null
+        return ingredients.map { ing ->
+            var g = ing.grammes * grammes / somme
+            val delta = phrase.corrections[Corrections.cle(ing.nom)] ?: 0
+            if (delta != 0) g *= Corrections.facteur(delta)
+            Estimation.aliment(table, ing.nom, g, PortionSource.STANDARD, confiance, phrase.origine, plat.moment, plat.rab, nComparables, ecartDetecte)
+        }
+    }
 
     private fun lueDe(extraction: Extraction): ExtractionLue? =
         (LectureJson.lire(extraction.jsonBrut) as? Lecture.Valide)?.extraction

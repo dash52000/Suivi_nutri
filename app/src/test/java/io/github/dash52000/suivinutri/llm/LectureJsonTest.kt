@@ -161,4 +161,23 @@ class LectureJsonTest {
         assertTrue(!Schema.SCHEMA.toString().contains("kcal"))
         assertEquals("Moment : midi\nPhrase : restes de lasagnes", Schema.message("  restes de lasagnes ", "midi"))
     }
+
+    @Test
+    fun deuxiemePasseNEnvoieQueLeNomDuPlatEtSonPoidsEtNeCalculeAucuneCalorie() {
+        assertTrue(Schema.PROMPT_DECOMPOSITION.contains("jamais de calories"))
+        assertEquals("Plat : pizza maison\nPoids mangé : 75 g", Schema.messageDecomposition("  pizza maison ", 74.6))
+        val r = Fournisseurs.requete(Fournisseurs.maillon("gemini-3.8-flash"), "k", "pizza maison", "soir",
+            Schema.PROMPT_DECOMPOSITION, Schema.messageDecomposition("pizza maison", 75.0))
+        assertTrue(r.corps.contains("Poids mangé : 75 g"))
+        assertTrue(r.corps.contains("décomposes un plat"))
+        assertTrue(!r.corps.contains("Moment :"))
+    }
+
+    @Test
+    fun parDefautLaRequeteEstCelleDeLaLectureDUnePhrase() {
+        val r = Fournisseurs.requete(Fournisseurs.maillon("gemini-3.8-flash"), "k", "omelette", "soir")
+        assertTrue(r.corps.contains("Moment : soir"))
+        assertTrue(r.corps.contains("Phrase : omelette"))
+        assertTrue(!r.corps.contains("décomposes un plat"))
+    }
 }

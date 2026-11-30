@@ -31,10 +31,10 @@ object Exemples {
     fun pour(moment: Moment, contexte: ContexteSaisie = ContexteSaisie()): String = when (moment) {
         Moment.MATIN -> "ex. : 2 tartines beurre confiture, un café"
         Moment.MIDI -> when (contexte.midiQuoi) {
-            "tupp" -> "ex. : restes de lasagnes, assiette normale, une pomme"
+            "tupp" -> "ex. : lasagnes, assiette normale, une pomme"
             "achete" -> "ex. : sandwich jambon-beurre, chips, une pomme"
             "prepare" -> "ex. : pâtes au thon, un yaourt"
-            else -> "ex. : restes de lasagnes, assiette normale, une pomme"
+            else -> "ex. : lasagnes, assiette normale, une pomme"
         }
         Moment.SOIR -> when {
             contexte.diner == "beaux_parents" && contexte.resservisOuAlcool ->

@@ -45,12 +45,25 @@ class ExtracteurTest {
         dossier.deleteRecursively()
     }
 
+    private val decompositions = mutableListOf<Pair<String, Double>>()
+    private var decomposer: ((String, Double) -> ResultatChaine)? = null
+    private var sansLigne: Set<String> = emptySet()
+
+    private val brutDeco = """{"aliments":[{"nom":"pâte à pizza","grammes":40,"portion_source":"standard","moment":null,"rab":false},{"nom":"mozzarella","grammes":35,"portion_source":"standard","moment":null,"rab":false}],"boissons":[],"tags":{"lieu":null,"rab":null,"dessert":null,"alcool":null},"confiance":"moyenne"}"""
+
+    private fun decompose(): ResultatChaine {
+        val lue = (LectureJson.lire(brutDeco) as Lecture.Valide).extraction
+        return ResultatChaine.Reussie(lue, brutDeco, gemini, gemini.modele, Schema.VERSION_PROMPT, listOf(Tentative(gemini, 1, Issue.OK, 200, 500)))
+    }
+
     private fun extracteur() = Extracteur(
         stock = stock,
         versionCiqual = { ciqual },
         lecteur = { texte, moment -> appels += texte to moment; suivant(texte, moment) },
         maintenant = { horloge },
         journal = { e, d -> evenements += e to d },
+        decomposeur = decomposer?.let { f -> { nom: String, g: Double -> decompositions += nom to g; f(nom, g) } },
+        sansLigneCiqual = { it.nom in sansLigne },
     )
 
     private fun phrase(id: String, texte: String = "pâtes", moment: Moment = Moment.SOIR, h: Instant = t0) =
@@ -177,6 +190,64 @@ class ExtracteurTest {
         assertEquals(2, evenements.count { it.first == "llm_essai" })
         assertTrue(evenements.none { it.second.contains("privé") || it.second.contains("secret") })
         assertTrue(evenements.last().second.contains("modele=gemini-4-hydrogen"))
+    }
+
+    // ---------- Deuxième passe : décomposition des plats sans ligne CIQUAL ----------
+
+    @Test
+    fun unPlatSansLigneCiqualEstDecomposeEtRangeAvecLExtraction() {
+        phrase("p1")
+        sansLigne = setOf("pâtes")
+        decomposer = { _, _ -> decompose() }
+        extracteur().lire("p1")
+        val e = stock.extractionRetenue("p1")!!
+        assertEquals(1, e.decompositions.size)
+        assertEquals("pâtes", e.decompositions.single().nom)
+        assertEquals(200.0, e.decompositions.single().grammes, 1e-9)
+        assertEquals(brutDeco, e.decompositions.single().jsonBrut)
+        assertEquals(listOf("pâtes" to 200.0), decompositions)
+        assertTrue(evenements.any { it.first == "llm_decomposition" && it.second.contains("ok=1") })
+    }
+
+    @Test
+    fun sansPlatInconnuOuSansDecomposeurAucuneDeuxiemePasse() {
+        phrase("p1")
+        decomposer = { _, _ -> decompose() }
+        extracteur().lire("p1") // aucun plat inconnu
+        assertTrue(decompositions.isEmpty())
+        assertTrue(stock.extractionRetenue("p1")!!.decompositions.isEmpty())
+
+        phrase("p2", "autre texte")
+        sansLigne = setOf("pâtes")
+        decomposer = null
+        extracteur().lire("p2") // plat inconnu mais pas de décomposeur
+        assertTrue(stock.extractionRetenue("p2")!!.decompositions.isEmpty())
+    }
+
+    @Test
+    fun uneDecompositionEchoueeLaisseLaPhraseLueEtEstRetenteALaReprise() {
+        phrase("p1")
+        sansLigne = setOf("pâtes")
+        decomposer = { _, _ -> echouee() }
+        extracteur().lire("p1")
+        assertNotNull(stock.extractionRetenue("p1"))
+        assertTrue(stock.extractionRetenue("p1")!!.decompositions.isEmpty())
+
+        decomposer = { _, _ -> decompose() }
+        assertEquals(1, extracteur().traiterEnAttente())
+        assertEquals(1, stock.extractionRetenue("p1")!!.decompositions.size)
+    }
+
+    @Test
+    fun uneLectureRepriseGardeLesDecompositionsDeLaPhraseIdentique() {
+        phrase("a", "pâtes pizza", Moment.SOIR, t0)
+        phrase("b", "pâtes pizza", Moment.SOIR, t0.plusSeconds(86_400))
+        sansLigne = setOf("pâtes")
+        decomposer = { _, _ -> decompose() }
+        horloge = t0.plusSeconds(172_800)
+        assertEquals(2, extracteur().traiterEnAttente())
+        assertEquals(1, decompositions.size) // une seule demande : la seconde phrase reprend la lecture et sa décomposition
+        assertEquals(1, stock.extractionRetenue("b")!!.decompositions.size)
     }
 
     @Test

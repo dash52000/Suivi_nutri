@@ -1,9 +1,12 @@
 package io.github.dash52000.suivinutri.llm
 
+import io.github.dash52000.suivinutri.repas.Corrections
+import io.github.dash52000.suivinutri.repas.DecompositionBrute
 import io.github.dash52000.suivinutri.repas.Extraction
 import io.github.dash52000.suivinutri.repas.PhraseRepas
 import io.github.dash52000.suivinutri.repas.StockRepas
 import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -33,6 +36,10 @@ class Extracteur(
     private val lecteur: (texte: String, moment: String) -> ResultatChaine,
     private val maintenant: () -> Instant = { Instant.now() },
     private val journal: (evenement: String, detail: String) -> Unit = { _, _ -> },
+    /** (nom du plat, grammes) → résultat de la chaîne pour sa décomposition en ingrédients. Bloquant. Null = pas de deuxième passe. */
+    private val decomposeur: ((nom: String, grammes: Double) -> ResultatChaine)? = null,
+    /** Vrai si la table CIQUAL ne reconnaît pas cet aliment : c'est lui qu'on décompose. */
+    private val sansLigneCiqual: (AlimentLu) -> Boolean = { false },
 ) {
     private val verrou = ReentrantLock()
 
@@ -82,22 +89,22 @@ class Extracteur(
                 if (stock.phrase(phraseId) == null) {
                     journal("llm_lecture", "phrase=${court(phraseId)};abandon=phrase_retiree")
                 } else {
-                    stock.enregistrerExtraction(
-                        Extraction(
-                            phraseId = phraseId,
-                            jsonBrut = resultat.jsonBrut,
-                            modele = resultat.modeleRepondu,
-                            versionPrompt = resultat.versionPrompt,
-                            versionCiqual = versionCiqual(),
-                            erreurs = resultat.tentatives.filter { it.issue != Issue.OK }.map(::trace),
-                            bascules = resultat.bascules.map { it.modele },
-                            horodatage = maintenant(),
-                        ),
+                    val stockee = Extraction(
+                        phraseId = phraseId,
+                        jsonBrut = resultat.jsonBrut,
+                        modele = resultat.modeleRepondu,
+                        versionPrompt = resultat.versionPrompt,
+                        versionCiqual = versionCiqual(),
+                        erreurs = resultat.tentatives.filter { it.issue != Issue.OK }.map(::trace),
+                        bascules = resultat.bascules.map { it.modele },
+                        horodatage = maintenant(),
                     )
+                    stock.enregistrerExtraction(stockee)
                     journal(
                         "llm_lecture",
                         "phrase=${court(phraseId)};moment=${phrase.moment.code};modele=${resultat.modeleRepondu};bascules=${resultat.bascules.size}",
                     )
+                    decomposerPlats(stockee, resultat.extraction.aliments)
                 }
             }
             is ResultatChaine.Echouee -> journal("llm_lecture", "phrase=${court(phraseId)};echec=${resultat.raison.code}")
@@ -120,7 +127,53 @@ class Extracteur(
                 Traitement.Rien -> Unit
             }
         }
-        return lues
+        return lues + decomposerEnAttente()
+    }
+
+    /**
+     * Deuxième passe (30/11) : les plats que CIQUAL ne reconnaît pas (« pizza maison ») sont décomposés en ingrédients par le
+     * LLM, un appel chacun (au plus [MAX_PLATS] par phrase, un nom une fois). Seuls le nom du plat et son poids partent,
+     * jamais la phrase. La décomposition est rangée avec l'extraction de la phrase ; les ingrédients repassent par CIQUAL au
+     * calcul (`LectureRepas`). Un échec laisse le plat « non reconnu » : la phrase est déjà lue, rien n'est perdu, et la
+     * décomposition est retentée à la prochaine reprise des phrases en attente (14 derniers jours, [decomposerEnAttente]).
+     * Pas de mémoire d'un plat à l'autre : chaque nouvelle phrase redemande. Rend le nombre de plats décomposés.
+     */
+    private fun decomposerPlats(stockee: Extraction, aliments: List<AlimentLu>): Int {
+        val demander = decomposeur ?: return 0
+        val plats = aliments.filter(sansLigneCiqual).distinctBy { Corrections.cle(it.nom) }.take(MAX_PLATS)
+        if (plats.isEmpty()) return 0
+        val faites = ArrayList<DecompositionBrute>()
+        for (plat in plats) {
+            val r = demander(plat.nom, plat.grammes)
+            r.tentatives.forEach { journal("llm_essai", it.pourJournal()) }
+            if (r !is ResultatChaine.Reussie) break // hors ligne, sans clé, budget épuisé : les suivants échoueraient de même
+            faites += DecompositionBrute(plat.nom, plat.grammes, r.jsonBrut)
+        }
+        if (faites.isNotEmpty() && stock.phrase(stockee.phraseId) != null) {
+            stock.enregistrerExtraction(stockee.copy(decompositions = faites))
+        }
+        journal("llm_decomposition", "phrase=${court(stockee.phraseId)};demandes=${plats.size};ok=${faites.size}")
+        return faites.size
+    }
+
+    /**
+     * Reprend les décompositions qui ont échoué (hors ligne, quota…) : phrases des 14 derniers jours lues avec le prompt en
+     * vigueur, avec au moins un plat sans ligne CIQUAL et aucune décomposition rangée. S'arrête à la première qui échoue.
+     * Rend le nombre de phrases qui ont reçu une décomposition.
+     */
+    private fun decomposerEnAttente(): Int {
+        if (decomposeur == null) return 0
+        val depuis = maintenant().atZone(ZoneId.systemDefault()).toLocalDate().minusDays(14)
+        var reprises = 0
+        for (p in stock.contenu().phrases.filter { !it.jour.isBefore(depuis) }.sortedBy { it.horodatage }) {
+            val e = stock.extractionRetenue(p.id) ?: continue
+            if (e.versionPrompt != Schema.VERSION_PROMPT || e.decompositions.isNotEmpty()) continue
+            val aliments = (LectureJson.lire(e.jsonBrut) as? Lecture.Valide)?.extraction?.aliments ?: continue
+            if (aliments.none(sansLigneCiqual)) continue
+            if (decomposerPlats(e, aliments) == 0) break
+            reprises++
+        }
+        return reprises
     }
 
     private fun dejaLue(phrase: PhraseRepas): Boolean {
@@ -132,4 +185,9 @@ class Extracteur(
         "${t.maillon.modele}:${t.issue.code}" + (t.codeHttp?.let { ":$it" } ?: "")
 
     private fun court(id: String) = id.take(8)
+
+    companion object {
+        /** Plats décomposés au plus par phrase : chaque appel peut coûter jusqu'à 60 s, et c'est rare. */
+        const val MAX_PLATS = 3
+    }
 }

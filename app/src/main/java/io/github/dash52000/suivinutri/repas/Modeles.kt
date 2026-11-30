@@ -259,7 +259,19 @@ data class Extraction(
     val erreurs: List<String>,
     val bascules: List<String>,
     val horodatage: Instant,
+    /**
+     * Deuxième passe (30/11) : un plat que CIQUAL ne reconnaît pas, décomposé en ingrédients par le LLM. Vide = aucune
+     * décomposition ; la clé « decompositions » n'est alors pas écrite dans `repas.json` (fichier inchangé).
+     */
+    val decompositions: List<DecompositionBrute> = emptyList(),
 )
+
+/**
+ * Réponse brute du LLM pour un plat : [nom] et [grammes] tels que lus dans la phrase, [jsonBrut] au schéma de lecture
+ * (les aliments y sont les ingrédients). Relue à chaque calcul, jamais stockée en kcal ; seules les proportions comptent
+ * (la somme des ingrédients est ramenée aux grammes mangés).
+ */
+data class DecompositionBrute(val nom: String, val grammes: Double, val jsonBrut: String)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Ce qui est recalculé (jamais stocké)

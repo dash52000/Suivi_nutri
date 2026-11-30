@@ -29,6 +29,70 @@ class LectureRepasTest {
     private val pates = aliment("pâtes", 200, "standard")
     private val pomme = aliment("pomme", 150, "explicite")
 
+    // ---------- Deuxième passe : un plat sans ligne CIQUAL est remplacé par ses ingrédients ----------
+
+    private val plat = aliment("zorglub", 300, "standard") // nom absent de CIQUAL : il faut le décomposer
+    private val ingredients = json(aliment("pâtes", 100, "standard") + "," + aliment("pomme", 100, "standard"))
+
+    private fun extractionAvecDecomposition(jsonPhrase: String, decomposition: String) =
+        Extraction(
+            "p1", jsonPhrase, "gemini-3.8-flash", 1, table.version, emptyList(), emptyList(), t0,
+            decompositions = listOf(DecompositionBrute("zorglub", 300.0, decomposition)),
+        )
+
+    @Test
+    fun unPlatSansLigneCiqualEstRemplaceParSesIngredientsRamenesAuxGrammesDuPlat() {
+        val lu = LectureRepas.lire(phrase(), extractionAvecDecomposition(json(plat), ingredients), table)!!
+        assertEquals(listOf("pâtes", "pomme"), lu.aliments.map { it.nom })
+        assertEquals(300.0, lu.aliments.sumOf { it.grammes }, 1e-9)
+        assertTrue(lu.nonReconnus.isEmpty())
+        val attendu = LectureRepas.lire(
+            phrase(),
+            extraction(json(aliment("pâtes", 150, "standard") + "," + aliment("pomme", 150, "standard"))),
+            table,
+        )!!
+        assertEquals(attendu.kcal!!, lu.kcal!!, 1e-9)
+    }
+
+    @Test
+    fun sansDecompositionLePlatResteNonReconnu() {
+        val lu = LectureRepas.lire(phrase(), extraction(json(plat)), table)!!
+        assertEquals(listOf("zorglub"), lu.nonReconnus)
+        assertNull(lu.kcal)
+    }
+
+    @Test
+    fun unIngredientEncoreInconnuResteNonReconnuSansNouvelleDecomposition() {
+        val deco = json(aliment("pâtes", 100, "standard") + "," + aliment("xylophone", 100, "standard"))
+        val lu = LectureRepas.lire(phrase(), extractionAvecDecomposition(json(plat), deco), table)!!
+        assertEquals(listOf("xylophone"), lu.nonReconnus)
+        assertNotNull(lu.kcal) // les pâtes comptent
+    }
+
+    @Test
+    fun leTapDeQuantiteEtLaCorrectionDuPlatSuiventSesIngredients() {
+        val grosse = LectureRepas.lire(phrase(quantite = Quantite.GROSSE), extractionAvecDecomposition(json(plat), ingredients), table)!!
+        assertEquals(420.0, grosse.aliments.sumOf { it.grammes }, 1e-9)
+        val corrigee = LectureRepas.lire(
+            phrase().copy(corrections = mapOf(Corrections.cle("zorglub") to 1)),
+            extractionAvecDecomposition(json(plat), ingredients),
+            table,
+        )!!
+        assertEquals(345.0, corrigee.aliments.sumOf { it.grammes }, 1e-9)
+        assertTrue(corrigee.corrigee)
+    }
+
+    @Test
+    fun uneCorrectionSurUnIngredientNeTouchePasLesAutres() {
+        val lu = LectureRepas.lire(
+            phrase().copy(corrections = mapOf(Corrections.cle("pomme") to -1)),
+            extractionAvecDecomposition(json(plat), ingredients),
+            table,
+        )!!
+        assertEquals(150.0, lu.aliments[0].grammes, 1e-9)
+        assertEquals(127.5, lu.aliments[1].grammes, 1e-9)
+    }
+
     @Test
     fun uneLigneStandardDonneSesKcalEtSaMargeDeBase() {
         val lu = LectureRepas.lire(phrase(), extraction(json(pates)), table)!!

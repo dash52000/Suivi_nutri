@@ -117,7 +117,12 @@ class SaisieRepas(
             lectures = lectures,
             boutons = if (etat.demande && sansPhrase) boutonsPossibles(moment, HabitudeMatin.proposable(habitude)) else emptyList(),
             exemple = Exemples.pour(moment, ContexteSaisie.depuis(reponses)),
-            prerempli = if (moment == Moment.MIDI && sansPhrase) midiPrerempli(jour, reponses, reponsesVeille) else null,
+            prerempli = when {
+                !sansPhrase -> null
+                moment == Moment.MIDI -> midiPrerempli(jour, reponses, reponsesVeille)
+                moment == Moment.MATIN -> matinPrerempli(jour)
+                else -> null
+            },
             habitudeConnue = HabitudeMatin.proposable(habitude),
         )
     }
@@ -179,16 +184,22 @@ class SaisieRepas(
     }
 
     /**
-     * Midi pré-rempli (3.1 B) : « Restes de [plat de la veille], assiette normale », quand le midi est un tupp et que les
-     * tupp ont été remplis la veille. Le plat est l'aliment le plus lourd de la phrase du soir de la veille ; sans cette
-     * phrase (pas écrite ou pas encore lue), « Restes de la veille, assiette normale ».
+     * Midi pré-rempli (30/11) : la phrase du soir de la veille, telle que Damien l'a écrite, quand le midi est un tupp et
+     * que les tupp ont été remplis la veille. Plus de « Restes de… » (les LLM le lisent mal) : on reprend ses mots et ses
+     * quantités, il corrige (boisson, dessert, rab) puis valide. Sans phrase du soir la veille : pas de pré-rempli.
      */
     fun midiPrerempli(jour: LocalDate, reponses: Map<String, String>, reponsesVeille: Map<String, String>): String? {
         if (reponses["midi_quoi"] != "tupp" || reponsesVeille["tupp"] != "oui") return null
-        val plat = stock.phrasesDuJour(jour.minusDays(1)).filter { it.moment == Moment.SOIR }
-            .firstNotNullOfOrNull { p -> stock.extractionRetenue(p.id)?.let { LectureRepas.platPrincipal(it) } }
-        return "Restes de ${plat ?: "la veille"}, assiette normale"
+        return phraseDe(jour.minusDays(1), Moment.SOIR)
     }
+
+    /** Matin pré-rempli (30/11) : la phrase du matin d'hier, telle quelle, à corriger puis valider. Null sans phrase hier. */
+    fun matinPrerempli(jour: LocalDate): String? = phraseDe(jour.minusDays(1), Moment.MATIN)
+
+    /** La phrase la plus récente de [moment] pour [jour], texte inchangé ; null sans phrase ou si elle est vide. */
+    private fun phraseDe(jour: LocalDate, moment: Moment): String? =
+        stock.phrasesDuJour(jour).filter { it.moment == moment }.maxByOrNull { it.horodatage }
+            ?.texte?.trim()?.takeIf { it.isNotEmpty() }
 
     // ---------- Écriture ----------
 

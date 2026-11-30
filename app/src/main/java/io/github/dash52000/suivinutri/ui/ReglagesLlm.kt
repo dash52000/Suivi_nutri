@@ -179,6 +179,7 @@ private fun PanneauSorties(context: android.content.Context, iaActive: Boolean) 
         Text("Ce qui part, et seulement quand l'IA est active :", style = MaterialTheme.typography.titleSmall)
         Text(
             "• le texte de la phrase du repas et son moment (midi, soir…), vers Google Gemini ou Groq, quand tu la notes ou la fais relire ;\n" +
+                "• le nom d'un plat que la table CIQUAL ne reconnaît pas (ex. « pizza maison ») et son poids, pour le décomposer en ingrédients : jamais le reste de la phrase ;\n" +
                 "• sur l'offre gratuite de Google, ces textes peuvent être relus par des humains et servir à améliorer ses modèles.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -204,7 +205,7 @@ private fun PanneauSorties(context: android.content.Context, iaActive: Boolean) 
                     Text("${j.jour.format(format)} : ${parties.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    "${r.total} lecture${if (r.total > 1) "s" else ""} au total. Le journal ne garde que le fournisseur, le modèle et le résultat : jamais le texte.",
+                    "${r.total} envoi${if (r.total > 1) "s" else ""} au total (lectures de phrases et décompositions de plats). Le journal ne garde que le fournisseur, le modèle et le résultat : jamais le texte.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

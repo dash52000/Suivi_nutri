@@ -63,6 +63,18 @@ class StockRepasTest {
     // ---------- Aller-retour ----------
 
     @Test
+    fun lesDecompositionsDUneExtractionSeRelisentEtSansDecompositionLaCleNEstPasEcrite() {
+        stock.enregistrerExtraction(extraction("a"))
+        assertFalse(fichier.readText().contains("decompositions"))
+        val avec = extraction("b").copy(decompositions = listOf(DecompositionBrute("pizza maison", 75.0, """{"aliments":[]}""")))
+        stock.enregistrerExtraction(avec)
+        assertTrue(fichier.readText().contains("decompositions"))
+        val relu = StockRepas(fichier).contenu().extractions.associateBy { it.phraseId }
+        assertEquals(avec, relu.getValue("b"))
+        assertTrue(relu.getValue("a").decompositions.isEmpty())
+    }
+
+    @Test
     fun toutSeRelitAIdentiqueApresUneNouvelleOuverture() {
         val p = listOf(
             phrase("a", Moment.MATIN, "yaourt, muesli", Origine.TIREE),

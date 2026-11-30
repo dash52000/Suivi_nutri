@@ -8,6 +8,7 @@ import io.github.dash52000.suivinutri.llm.CoffreCles
 import io.github.dash52000.suivinutri.llm.Extracteur
 import io.github.dash52000.suivinutri.llm.HttpTransport
 import io.github.dash52000.suivinutri.llm.ReglageIa
+import io.github.dash52000.suivinutri.llm.Schema
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -140,6 +141,17 @@ object ServicesRepas {
                 versionCiqual = { table().version },
                 lecteur = { texte, moment -> Chaine(HttpTransport, coffre).lire(texte, moment, ChaineReglee.lire(ctx)) },
                 journal = journal,
+                // Deuxième passe : un plat sans ligne CIQUAL part (nom + poids seulement) pour être décomposé en ingrédients.
+                decomposeur = { nom, grammes ->
+                    Chaine(HttpTransport, coffre).lire(
+                        texte = nom,
+                        moment = "soir",
+                        maillons = ChaineReglee.lire(ctx),
+                        consigne = Schema.PROMPT_DECOMPOSITION,
+                        message = Schema.messageDecomposition(nom, grammes),
+                    )
+                },
+                sansLigneCiqual = { a -> table().meilleur(a.nom) == null },
             ),
         )
     }
