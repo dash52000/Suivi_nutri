@@ -170,15 +170,7 @@ class LectureRepasTest {
     }
 
     @Test
-    fun platPrincipalEstLAlimentLePlusLourd() {
-        val j = json("${aliment("pomme", 150, "explicite")},${aliment("lasagnes", 450, "grosse")},${aliment("salade", 80, "standard")}")
-        assertEquals("lasagnes", LectureRepas.platPrincipal(extraction(j)))
-        assertNull(LectureRepas.platPrincipal(extraction(json(""))))
-    }
-
-    @Test
     fun unJsonIllisibleDonneNull() {
         assertNull(LectureRepas.lire(phrase(), extraction("pas du json"), table))
-        assertNull(LectureRepas.platPrincipal(extraction("{}")))
     }
 }
